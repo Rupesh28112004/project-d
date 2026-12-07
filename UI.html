@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --text: #182230;
+      --muted: #5c6b7f;
+      --border: #e2e8f0;
+      --primary: #1a56db;
+      --primary-hover: #1444b3;
+      --green: #0f766e;
+      --green-bg: #ecfdf5;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --red: #b91c1c;
+      --red-bg: #fef2f2;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .topbar {
+      background: #13294b;
+      color: #fff;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+    .clock { font-size: 12px; color: #cbd5e1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: background 0.12s, opacity 0.12s;
+    }
+    .btn:hover:not(:disabled) { background: #f1f5f9; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-green { background: #15803d; color: #fff; border-color: #15803d; }
+    .btn-green:hover:not(:disabled) { background: #166534; }
+    .btn-wa { background: #128c7e; color: #fff; border-color: #128c7e; }
+    .btn-wa:hover:not(:disabled) { background: #0e7166; }
+    .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.22); }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
+    .btn-sm { padding: 5px 9px; font-size: 12px; }
+
+    .nav {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+    }
+    .nav-tab {
+      border: none;
+      background: none;
+      padding: 11px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+    }
+    .nav-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .badge-red { background: var(--red-bg); color: var(--red); }
+    .badge-amber { background: var(--amber-bg); color: var(--amber); }
+    .badge-green { background: var(--green-bg); color: var(--green); }
+
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 14px 16px 32px; }
+    .toast {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-weight: 600;
+      font-size: 13px;
+      display: none;
+    }
+    .toast.ok { display: block; background: var(--green-bg); color: #065f46; border: 1px solid #a7f3d0; }
+    .toast.err { display: block; background: var(--red-bg); color: #991b1b; border: 1px solid #fecaca; }
+
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .chip.active { background: #13294b; color: #fff; border-color: #13294b; }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+    }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 2px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .card-overdue { border-left: 4px solid #dc2626; }
+    .card-today { border-left: 4px solid #d97706; }
+    .card-open { border-left: 4px solid #16a34a; }
+
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+    .task-title { font-weight: 700; font-size: 15px; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .action-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+    input[type="text"], input[type="number"], select, textarea {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid #93c5fd; border-color: var(--primary); }
+    .grow { flex: 1 1 220px; min-width: 160px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: #f8fafc; color: var(--muted); font-weight: 700; }
+    .table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 14px; }
+    .section-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 8px; gap: 8px; flex-wrap: wrap; }
+    .section-head h3 { margin: 0; font-size: 14px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .empty { text-align: center; padding: 28px; color: var(--muted); background: #fff; border: 1px dashed var(--border); border-radius: var(--radius); }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span>🗂️ Allo Innoware · Task Tracker</span>
+    </div>
+    <div class="clock">
+      <span id="clockText">Loading…</span>
+      <button class="btn btn-ghost btn-sm" id="refreshBtn" onclick="loadState()">↻ Refresh</button>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button class="nav-tab active" data-tab="tasks" onclick="switchTab('tasks', this)">👷 My Tasks <span class="badge" id="navTaskBadge">0</span></button>
+    <button class="nav-tab" data-tab="manager" onclick="switchTab('manager', this)">👩‍💼 Manager <span class="badge" id="navAlertBadge">0</span></button>
+    <button class="nav-tab" data-tab="admin" onclick="switchTab('admin', this)">🧑‍💼 Tasks & Settings</button>
+    <button class="nav-tab" data-tab="history" onclick="switchTab('history', this)">📜 History & Tests</button>
+  </div>
+
+  <div class="wrap">
+    <div id="toast" class="toast"></div>
+    <div id="viewTasks"></div>
+    <div id="viewManager" style="display:none"></div>
+    <div id="viewAdmin" style="display:none"></div>
+    <div id="viewHistory" style="display:none"></div>
+  </div>
+
+  <script>
+    let STATE = null;
+    let ACTIVE_TAB = 'tasks';
+    let EMP_FILTER = localStorage.getItem('allo_emp_filter') || 'ALL';
+    let SHOW_TESTS = false;
+    let SHOW_RESOLVED_ALERTS = false;
+
+    const esc = s => String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    function showToast(ok, msg) {
+      const el = document.getElementById('toast');
+      if (!msg) { el.className = 'toast'; el.textContent = ''; return; }
+      el.className = 'toast ' + (ok ? 'ok' : 'err');
+      el.textContent = (ok ? '✅ ' : '❌ ') + msg;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function setBusy(btn, busy, label) {
+      if (!btn) return;
+      if (busy) { btn.dataset.orig = btn.textContent; btn.disabled = true; btn.textContent = label || 'Working…'; }
+      else { btn.disabled = false; if (btn.dataset.orig) btn.textContent = btn.dataset.orig; }
+    }
+
+    function switchTab(tab, btn) {
+      ACTIVE_TAB = tab;
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      ['tasks', 'manager', 'admin', 'history'].forEach(t => {
+        document.getElementById('view' + t.charAt(0).toUpperCase() + t.slice(1)).style.display = (t === tab) ? 'block' : 'none';
+      });
+      render();
+    }
+
+    function loadState() {
+      const btn = document.getElementById('refreshBtn');
+      setBusy(btn, true, 'Loading…');
+      google.script.run
+        .withSuccessHandler(st => { setBusy(btn, false); STATE = st; render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message || 'Failed to load data'); })
+        .getAppState();
+    }
+
+    function render() {
+      if (!STATE) return;
+      document.getElementById('clockText').textContent = (STATE.isTestClock ? '🧪 TEST CLOCK: ' : 'As of ') + STATE.nowStr;
+      const realBoard = STATE.board.filter(x => !x.isTest);
+      const urgentCount = realBoard.filter(x => x.statusKind === 'overdue' || x.statusKind === 'today').length;
+      const openAlerts = STATE.alerts.filter(x => !x.isTest && x.needsAction).length;
+      const tb = document.getElementById('navTaskBadge');
+      tb.textContent = urgentCount || realBoard.length;
+      tb.className = 'badge ' + (urgentCount ? 'badge-amber' : '');
+      const ab = document.getElementById('navAlertBadge');
+      ab.textContent = openAlerts;
+      ab.className = 'badge ' + (openAlerts ? 'badge-red' : '');
+
+      if (ACTIVE_TAB === 'tasks') renderTasks();
+      else if (ACTIVE_TAB === 'manager') renderManager();
+      else if (ACTIVE_TAB === 'admin') renderAdmin();
+      else renderHistory();
+    }
+
+    /* ---------------- TAB 1: EMPLOYEE TASKS ---------------- */
+    function renderTasks() {
+      const hasTests = STATE.board.some(x => x.isTest);
+      const list = STATE.board.filter(x => (SHOW_TESTS || !x.isTest) && (EMP_FILTER === 'ALL' || x.emp === EMP_FILTER));
+      const emps = Array.from(new Set(STATE.board.filter(x => SHOW_TESTS || !x.isTest).map(x => x.emp))).sort();
+      if (EMP_FILTER !== 'ALL' && emps.indexOf(EMP_FILTER) < 0) EMP_FILTER = 'ALL';
+
+      const overdue = list.filter(x => x.statusKind === 'overdue').length;
+      const today = list.filter(x => x.statusKind === 'today').length;
+      const open = list.filter(x => x.statusKind === 'open').length;
+
+      let html = `
+        <div class="chips">
+          <span class="muted">Filter by employee:</span>
+          <button class="chip ${EMP_FILTER === 'ALL' ? 'active' : ''}" onclick="setEmp('ALL')">All (${STATE.board.filter(x => SHOW_TESTS || !x.isTest).length})</button>
+          ${emps.map(e => `<button class="chip ${EMP_FILTER === e ? 'active' : ''}" data-emp="${esc(e)}" onclick="setEmp(this.dataset.emp)">${esc(e)}</button>`).join('')}
+          ${hasTests ? `<label class="muted" style="margin-left:auto;cursor:pointer"><input type="checkbox" ${SHOW_TESTS ? 'checked' : ''} onchange="SHOW_TESTS=this.checked;renderTasks()"> Show 🧪 test rows</label>` : ''}
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="kpi-label">Overdue</div><div class="kpi-val" style="color:var(--red)">${overdue}</div></div>
+          <div class="kpi"><div class="kpi-label">Due Today</div><div class="kpi-val" style="color:var(--amber)">${today}</div></div>
+          <div class="kpi"><div class="kpi-label">Upcoming</div><div class="kpi-val" style="color:var(--green)">${open}</div></div>
+        </div>
+      `;
+
+      if (!list.length) {
+        html += `<div class="empty">No tasks found for this filter.</div>`;
+      } else {
+        html += list.map(t => {
+          const cid = esc(t.cycleId);
+          const badgeCls = t.statusKind === 'overdue' ? 'badge-red' : (t.statusKind === 'today' ? 'badge-amber' : 'badge-green');
+          const icon = t.statusKind === 'overdue' ? '🔴' : (t.statusKind === 'today' ? '🟡' : '🟢');
+          const isDaily = t.proofType === 'Daily Update';
+          return `
+            <div class="card card-${t.statusKind}">
+              <div class="card-top">
+                <div>
+                  <div class="task-title">${esc(t.task)}</div>
+                  <div class="meta">
+                    <span>👤 ${esc(t.emp)}</span>
+                    <span>🔁 ${esc(t.freq)} (Cycle #${t.cycleNo})</span>
+                    <span>📅 Due ${esc(t.dueDateStr)} by ${esc(t.dueTime)}</span>
+                    ${t.lastAt ? `<span>🕒 Last done: ${esc(t.lastAt)}</span>` : ''}
+                  </div>
+                </div>
+                <span class="badge ${badgeCls}">${icon} ${esc(t.statusText)}</span>
+              </div>
+              ${t.msg ? `<div class="muted" style="margin-top:6px">${esc(t.msg)}</div>` : ''}
+              <div class="action-row">
+                ${isDaily
+                  ? `<textarea class="grow" rows="2" id="in_${cid}" placeholder="Type today's WhatsApp ops update here (min 15 chars)…"></textarea>
+                     <button class="btn btn-wa" onclick="openWhatsApp('${cid}', '${esc(t.dueDateStr)}')">📲 Post to WhatsApp</button>`
+                  : `<input type="text" class="grow" id="in_${cid}" placeholder="Enter Portal Ticket ID (e.g. AMZ-CASE-1234)">`
+                }
+                <button class="btn btn-green" onclick="completeTask('${cid}', this)">✅ Mark Done</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      document.getElementById('viewTasks').innerHTML = html;
+    }
+
+    function setEmp(e) {
+      EMP_FILTER = e;
+      localStorage.setItem('allo_emp_filter', e);
+      renderTasks();
+    }
+
+    function openWhatsApp(cycleId, dueStr) {
+      const txt = (document.getElementById('in_' + cycleId) || {}).value || '';
+      if (txt.trim().length < 5) {
+        showToast(false, 'Type your update text first, then click Post to WhatsApp.');
+        return;
+      }
+      const msg = 'Daily Ops Update – ' + dueStr + ': ' + txt.trim();
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+
+    function completeTask(cycleId, btn) {
+      const inp = document.getElementById('in_' + cycleId);
+      const proof = inp ? inp.value.trim() : '';
+      setBusy(btn, true, 'Saving…');
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusy(btn, false);
+          if (res.state) STATE = res.state;
+          showToast(res.ok, res.msg);
+          render();
+        })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message || 'Error saving completion'); })
+        .uiCompleteTask(cycleId, proof);
+    }
+
+    /* ---------------- TAB 2: MANAGER VIEW ---------------- */
+    function renderManager() {
+      const realBoard = STATE.board.filter(x => !x.isTest);
+      const overdue = realBoard.filter(x => x.statusKind === 'overdue').length;
+      const today = realBoard.filter(x => x.statusKind === 'today').length;
+      const alerts = STATE.alerts.filter(x => (SHOW_TESTS || !x.isTest) && (SHOW_RESOLVED_ALERTS || x.needsAction));
+      const awaitAck = STATE.alerts.filter(x => !x.isTest && x.status.indexOf('awaiting') >= 0 && x.status.indexOf('acknowledgement') >= 0).length;
+      const escCount = STATE.alerts.filter(x => !x.isTest && x.status.indexOf('scalated to leadership') >= 0).length;
+
+      let html = `
+        <div class="kpis">
+          <div class="kpi"><div class="kpi-label">Open Tasks</div><div class="kpi-val">${realBoard.length}</div></div>
+          <div class="kpi"><div class="kpi-label">Due Today</div><div class="kpi-val" style="color:var(--amber)">${today}</div></div>
+          <div class="kpi"><div class="kpi-label">Overdue</div><div class="kpi-val" style="color:var(--red)">${overdue}</div></div>
+          <div class="kpi"><div class="kpi-label">Need Your Ack</div><div class="kpi-val" style="color:var(--amber)">${awaitAck}</div></div>
+          <div class="kpi"><div class="kpi-label">Escalated</div><div class="kpi-val" style="color:var(--red)">${escCount}</div></div>
+        </div>
+
+        <div class="section-head">
+          <h3>🔔 Alerts & Escalations (${alerts.length})</h3>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label class="muted" style="cursor:pointer"><input type="checkbox" ${SHOW_RESOLVED_ALERTS ? 'checked' : ''} onchange="SHOW_RESOLVED_ALERTS=this.checked;renderManager()"> Show resolved</label>
+            <button class="btn btn-primary btn-sm" onclick="runMonitorNow(this)">⚡ Run Monitor Check Now</button>
+          </div>
+        </div>
+      `;
+
+      if (!alerts.length) {
+        html += `<div class="empty">🎉 No open overdue alerts right now.</div>`;
+      } else {
+        html += alerts.map(a => {
+          const cid = esc(a.cycleId);
+          const isEsc = a.status.indexOf('scalated') >= 0;
+          const cardCls = isEsc ? 'card-overdue' : (a.needsAction ? 'card-today' : 'card-open');
+          const opts = ['<option value="">Choose Manager Action…</option>']
+            .concat(STATE.actions.map(act => `<option value="${esc(act)}" ${a.action === act ? 'selected' : ''}>${esc(act)}</option>`))
+            .join('');
+          return `
+            <div class="card ${cardCls}">
+              <div class="card-top">
+                <div>
+                  <div class="task-title">${esc(a.task)}</div>
+                  <div class="meta">
+                    <span>👤 ${esc(a.emp)}</span>
+                    <span>⏰ Was due: ${esc(a.wasDue)}</span>
+                    ${a.alertedAt ? `<span>📧 Alerted: ${esc(a.alertedAt)}</span>` : ''}
+                    ${a.ackAt ? `<span>☑️ Ack: ${esc(a.ackAt)} by ${esc(a.ackBy)}</span>` : ''}
+                    ${a.escAt ? `<span>🚨 Escalated: ${esc(a.escAt)} (${esc(a.escReason)})</span>` : ''}
+                  </div>
+                </div>
+                <span class="badge ${isEsc ? 'badge-red' : (a.needsAction ? 'badge-amber' : 'badge-green')}">${esc(a.status)}</span>
+              </div>
+              ${a.needsAction ? `
+                <div class="action-row">
+                  <select id="act_${cid}">${opts}</select>
+                  <input type="text" class="grow" id="rem_${cid}" value="${esc(a.remark)}" placeholder="Optional manager remark (e.g. Followed up, ETA 4 PM)">
+                  <button class="btn btn-primary" onclick="ackAlert('${cid}', this)">☑️ Acknowledge</button>
+                </div>
+              ` : (a.remark ? `<div class="muted" style="margin-top:6px">Remark: ${esc(a.remark)}</div>` : '')}
+            </div>
+          `;
+        }).join('');
+      }
+
+      html += `
+        <div class="section-head"><h3>👥 Team Overview</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Employee</th><th>Open</th><th>Due Today</th><th>Overdue</th><th>Await Ack</th><th>Escalated</th><th>Done (30d)</th><th>Missed</th><th>On-Time</th></tr></thead>
+            <tbody>
+              ${STATE.team.map(r => `
+                <tr>
+                  <td><b>${esc(r.emp)}</b></td>
+                  <td>${r.open}</td>
+                  <td>${r.dueToday}</td>
+                  <td style="color:${r.overdue ? 'var(--red)' : 'inherit'};font-weight:${r.overdue ? 700 : 400}">${r.overdue}</td>
+                  <td>${r.awaitAck}</td>
+                  <td>${r.escalated}</td>
+                  <td>${r.comp30}</td>
+                  <td>${r.missed}</td>
+                  <td>${r.onTimePct == null ? '–' : r.onTimePct + '%'}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="9" class="muted">No team stats yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('viewManager').innerHTML = html;
+    }
+
+    function ackAlert(cycleId, btn) {
+      const action = (document.getElementById('act_' + cycleId) || {}).value || '';
+      const remark = (document.getElementById('rem_' + cycleId) || {}).value || '';
+      setBusy(btn, true, 'Saving…');
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusy(btn, false);
+          if (res.state) STATE = res.state;
+          showToast(res.ok, res.msg);
+          render();
+        })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiAcknowledge(cycleId, action, remark);
+    }
+
+    function runMonitorNow(btn) {
+      setBusy(btn, true, 'Checking…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiRunMonitor();
+    }
+
+    /* ---------------- TAB 3: ADMIN / TASKS & SETTINGS ---------------- */
+    function renderAdmin() {
+      const c = STATE.config;
+      const tasks = STATE.master.filter(t => !t.isTest);
+      const html = `
+        <div class="grid-2">
+          <div class="card">
+            <h3 style="margin-top:0">➕ Add Recurring Task</h3>
+            <div class="field"><label>Task Name</label><input type="text" id="newTaskName" placeholder="e.g. Weekly Inventory Audit"></div>
+            <div class="field"><label>Assigned To (Employee Name)</label><input type="text" id="newTaskEmp" placeholder="e.g. Ravi Sharma (Employee A)" list="empList">
+              <datalist id="empList">${STATE.employees.map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Frequency</label>
+                <select id="newTaskFreq">${STATE.freqs.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('')}</select>
+              </div>
+              <div class="field"><label>Due Time (HH:mm)</label><input type="text" id="newTaskTime" value="18:00" placeholder="18:00"></div>
+            </div>
+            <button class="btn btn-primary" onclick="addTask(this)">➕ Add Task</button>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top:0">⚙️ SLA & Email Settings</h3>
+            <div class="grid-2">
+              <div class="field"><label>Manager Name</label><input type="text" id="cfgMgrName" value="${esc(c.MANAGER_NAME)}"></div>
+              <div class="field"><label>Manager Email</label><input type="text" id="cfgMgrEmail" value="${esc(c.MANAGER_EMAIL)}"></div>
+            </div>
+            <div class="field"><label>Leadership Emails (comma-separated)</label><input type="text" id="cfgLeadEmails" value="${esc(c.LEADERSHIP_EMAILS)}"></div>
+            <div class="grid-2">
+              <div class="field"><label>Ack SLA (Hours)</label><input type="number" id="cfgAckSla" value="${esc(c.ACK_SLA_HOURS)}"></div>
+              <div class="field"><label>Resolve SLA (Hours)</label><input type="number" id="cfgResSla" value="${esc(c.RESOLVE_SLA_HOURS)}"></div>
+              <div class="field"><label>Working Days</label><input type="text" id="cfgWorkDays" value="${esc(c.WORKING_DAYS)}"></div>
+              <div class="field"><label>Email Mode</label>
+                <select id="cfgEmailMode">
+                  <option value="LIVE" ${c.EMAIL_MODE === 'LIVE' ? 'selected' : ''}>LIVE (Send real emails)</option>
+                  <option value="DRY_RUN" ${c.EMAIL_MODE === 'DRY_RUN' ? 'selected' : ''}>DRY_RUN (Log only)</option>
+                </select>
+              </div>
+            </div>
+            <button class="btn btn-primary" onclick="saveCfg(this)">💾 Save Settings</button>
+          </div>
+        </div>
+
+        <div class="section-head"><h3>📋 Configured Recurring Tasks (${tasks.length})</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Task</th><th>Employee</th><th>Frequency</th><th>Due Time</th><th>Proof</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${tasks.map(t => `
+                <tr>
+                  <td>${esc(t.id)}</td>
+                  <td><b>${esc(t.name)}</b></td>
+                  <td>${esc(t.emp)}</td>
+                  <td>${esc(t.freq)}</td>
+                  <td>${esc(t.dueTime)}</td>
+                  <td>${esc(t.proof)}</td>
+                  <td><span class="badge ${t.active === 'Yes' ? 'badge-green' : ''}">${esc(t.active)}</span></td>
+                  <td><button class="btn btn-sm" onclick="toggleTask('${esc(t.id)}','${t.active === 'Yes' ? 'No' : 'Yes'}',this)">${t.active === 'Yes' ? 'Pause' : 'Resume'}</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('viewAdmin').innerHTML = html;
+    }
+
+    function addTask(btn) {
+      const payload = {
+        name: document.getElementById('newTaskName').value,
+        emp: document.getElementById('newTaskEmp').value,
+        freq: document.getElementById('newTaskFreq').value,
+        dueTime: document.getElementById('newTaskTime').value
+      };
+      setBusy(btn, true, 'Adding…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiAddTask(payload);
+    }
+
+    function toggleTask(taskId, val, btn) {
+      setBusy(btn, true, '…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiToggleTaskActive(taskId, val);
+    }
+
+    function saveCfg(btn) {
+      const u = {
+        MANAGER_NAME: document.getElementById('cfgMgrName').value,
+        MANAGER_EMAIL: document.getElementById('cfgMgrEmail').value,
+        LEADERSHIP_EMAILS: document.getElementById('cfgLeadEmails').value,
+        ACK_SLA_HOURS: Number(document.getElementById('cfgAckSla').value) || 4,
+        RESOLVE_SLA_HOURS: Number(document.getElementById('cfgResSla').value) || 24,
+        WORKING_DAYS: document.getElementById('cfgWorkDays').value,
+        EMAIL_MODE: document.getElementById('cfgEmailMode').value
+      };
+      setBusy(btn, true, 'Saving…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiSaveConfig(u);
+    }
+
+    /* ---------------- TAB 4: HISTORY & TESTS ---------------- */
+    function renderHistory() {
+      const html = `
+        <div class="section-head">
+          <h3>🧪 Assignment Test Suite (Tests 1–8)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="runTests(this)">▶ Run All 8 Tests</button>
+            <button class="btn btn-sm" onclick="clearTests(this)">🧹 Remove 🧪 Test Rows</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Run At</th><th>Test</th><th>Actual Result</th><th>Status</th></tr></thead>
+            <tbody>
+              ${STATE.tests.map(t => `
+                <tr>
+                  <td>${esc(t.runAt)}</td>
+                  <td><b>${esc(t.name)}</b></td>
+                  <td>${esc(t.actual)}</td>
+                  <td><span class="badge ${t.result.indexOf('PASS') >= 0 ? 'badge-green' : 'badge-red'}">${esc(t.result)}</span></td>
+                </tr>
+              `).join('') || '<tr><td colspan="4" class="muted">No test run recorded yet. Click "Run All 8 Tests" above.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-head"><h3>✅ Recent Completions & Missed Cycles</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Completed At</th><th>Task</th><th>Employee</th><th>Proof / Ticket</th><th>Result</th><th>Next Due</th></tr></thead>
+            <tbody>
+              ${STATE.logs.map(l => `
+                <tr>
+                  <td>${esc(l.completedAt)}</td>
+                  <td>${esc(l.task)}</td>
+                  <td>${esc(l.emp)}</td>
+                  <td><code>${esc(l.proof || '–')}</code></td>
+                  <td><span class="badge ${l.result === 'On time' ? 'badge-green' : (l.result === 'MISSED' ? 'badge-red' : 'badge-amber')}">${esc(l.result)}</span></td>
+                  <td>${esc(l.nextDue)}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="6" class="muted">No completion entries yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-head"><h3>📧 Recent Alert & Escalation Emails</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Sent At</th><th>Type</th><th>To</th><th>Subject</th><th>Mode</th></tr></thead>
+            <tbody>
+              ${STATE.emails.map(e => `
+                <tr>
+                  <td>${esc(e.sentAt)}</td>
+                  <td>${esc(e.type)}</td>
+                  <td>${esc(e.to)}</td>
+                  <td>${esc(e.subject)}</td>
+                  <td>${esc(e.mode)}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="5" class="muted">No emails logged yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.getElementById('viewHistory').innerHTML = html;
+    }
+
+    function runTests(btn) {
+      setBusy(btn, true, 'Running Tests 1–8…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiRunTests();
+    }
+
+    function clearTests(btn) {
+      setBusy(btn, true, 'Clearing…');
+      google.script.run
+        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiClearTests();
+    }
+
+    loadState();
+  </script>
+</body>
+</html>

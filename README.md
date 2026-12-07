@@ -1,8 +1,36 @@
-# project-d – Recurring Task Tracking & Escalation (Google Sheets + Apps Script)
+# project-d – Recurring Task Tracking & Escalation (Google Sheets + Apps Script UI)
 
-A Google Sheets system for recurring team tasks (Daily, 7, 15 and 30 days). It tells each employee what is pending, records each completion from one place, emails the manager the same day when a task is missed, and escalates to leadership when the deadlines below are missed.
+A simple Google Sheets + Apps Script UI system for recurring team tasks (Daily, 7, 15 and 30 days). Employees and managers can work either from the live **Web App UI** (or Popup/Sidebar inside Google Sheets) or directly inside the Google Sheet.
 
-## Example data (an e-commerce operations team)
+## Live Links
+- **Web App UI:** https://script.google.com/macros/s/AKfycbz5fem53kngQ7wnQAxPhRVWO4NAogbLWLkuClu0uT1VcZmzHmJEDdqMDeSvZN4A2flQCQ/exec
+- **Google Sheet:** https://docs.google.com/spreadsheets/d/1idZYdV8ZhTXgH2XupbF1gMb7IBwV6EswLZI7d-fVLdg/edit
+- **Apps Script Project:** https://script.google.com/u/0/home/projects/1dsolnBfWTBuJIfJTxfQkD85EnhdiP5QqfvDAnSbM6wf62A1zOhC8t6Q2/edit
+
+## Files
+- `Code.gs` – Backend logic, triggers, SLA alerts/escalations, test suite (`Tests 1–8`), and UI APIs.
+- `UI.html` – Clean 4-tab Apps Script UI (`My Tasks`, `Manager`, `Tasks & Settings`, `History & Tests`).
+
+## Setup (2 minutes)
+1. Open the Apps Script project (either **Extensions → Apps Script** inside your Google Sheet, or your standalone project at `script.google.com`).
+2. Replace `Code.gs` with the contents of `Code.gs`.
+3. Click **+ (Add a file) → HTML**, name it **`UI`** (so it becomes `UI.html`), and paste the contents of `UI.html`.
+4. Run **`setupSystem()`** once and authorize permissions.
+5. Use the UI in whichever way you prefer:
+   - **Inside Google Sheets**: click **⚙️ Task System → 🚀 Open Task App (Popup UI)** (or **📌 Open Task App (Sidebar)**).
+   - **As a Web App link** (works from standalone Apps Script too): click **Deploy → New deployment → Web app**, set *Execute as: Me*, copy the Web App URL.
+
+## Main functions
+| Function | What it does |
+|---|---|
+| `doGet()` | Serves `UI.html` as a standalone Web App |
+| `openAppDialog()` / `openSidebar()` | Opens `UI.html` inside Google Sheets |
+| `setupSystem()` | Builds every sheet, formula, dropdown, trigger and per-employee filter view |
+| `handleEdit(e)` | On-edit trigger for direct Google Sheet edits (`Task_Board`, `Manager_Console`, `Task_Master`) |
+| `runMonitor()` | Runs every 30 min: overdue detection, daily rollover, manager alert, leadership escalation |
+| `runAllTests()` | Runs Tests 1–8 on isolated `🧪` test tasks with a simulated clock → `Test_Results` |
+
+## Example data (e-commerce operations team)
 | ID | Task | Who | How often | Proof |
 |---|---|---|---|---|
 | T01 | Daily Operations Update – post in WhatsApp Ops group | Ravi Sharma (Employee A) | Daily, by 11:00 | The update text itself |
@@ -11,30 +39,8 @@ A Google Sheets system for recurring team tasks (Daily, 7, 15 and 30 days). It t
 | T04 | Monthly payment settlement check (Amazon + Flipkart) | Neha Gupta (Employee D) | Every 30 days | Ticket ID |
 | T05 | Myntra listing quality audit | Amit Verma (Employee C) | Every 7 days | Ticket ID |
 
-Manager: **Priya Mehta (Ops Manager)**. Leadership: the founder's office.
-
-**Real run recorded in the sheet:** Ravi missed the 11:00 deadline, so Priya got the same-day alert at 17:21. Ravi then posted the update at 17:22 (logged as "Late by 6.4 h"), the alert became ✅ Resolved, and tomorrow's cycle was created. Sonu closed the Amazon sync with ticket `AMZ-CASE-18562934` (on time), and the next cycle is due 14-Dec.
-
-## How to add a task
-Open **Task_Master** and fill only the orange columns: *Task name*, *Who will do it*, *How often* (and optionally *Due time*). The Task ID, cycle days, proof type, instructions and start date fill themselves, and the task appears on **Task_Board** immediately. Set *Active* to `No` to stop a task.
-
-## Files
-- `Code.gs` – the full Apps Script. Paste it into the sheet's Apps Script editor and run `setupSystem()` once.
-
-## Main functions
-| Function | What it does |
-|---|---|
-| `setupSystem()` | Builds every sheet, formula, dropdown, trigger and per-employee view. Safe to run again |
-| `handleEdit(e)` | On-edit trigger. It records an employee's **Done** tick (Ticket ID or daily update) and a manager's **Acknowledged** tick |
-| `runMonitor()` | Runs every 30 min. Finds overdue tasks, closes missed daily cycles, sends the manager alert and the leadership escalation |
-| `runAllTests()` | Runs Tests 1–8 on separate test tasks with a simulated clock and writes the results to `Test_Results` |
-
-## How it works
-1. **Employee**: in `Task_Board`, types the Ticket ID (or the daily update) in column J and ticks Done in column K. The system records who, when and the proof, then creates the next cycle automatically.
-2. **Daily task**: the employee writes the update once. A one-tap WhatsApp link posts the same text to the group, and the text itself is stored as the proof.
-3. **Deadlines (SLA)**:
-   - **Manager alert**: ≤30 min after the due time, the manager gets ONE combined email, on the same day.
-   - **Manager acknowledgement**: due within 4 h of the alert.
-   - **Leadership escalation**: if there is no acknowledgement within 4 h, or the task is still not done 24 h after the alert.
-   - **Limit**: each task cycle gets at most one manager email and one leadership email.
-4. **No duplicates**: one board row per task, one console row and one log row per cycle, a Ticket ID can't be used twice, and a document lock stops two runs or edits from overlapping.
+## SLA & Anti-Duplicate Rules
+- **Manager alert**: ≤30 min after due time, **one consolidated email** on the same day.
+- **Manager acknowledgement**: due within **4 h** of the alert (`Manager Action` + `Acknowledged`).
+- **Leadership escalation**: if not acknowledged within **4 h**, or still not done **24 h** after the alert.
+- **No duplicates**: document lock (`LockService`), 1 row per task on `Task_Board`, 1 row per overdue cycle on `Manager_Console`, unique `Ticket ID` enforcement, max 1 manager email + 1 leadership email per cycle.
