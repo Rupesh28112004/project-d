@@ -19,13 +19,15 @@ const SH = {
 // Task_Board columns (1-based) – ONE row per task = its current open cycle
 const B = { CYCLE: 1, TASKID: 2, TASK: 3, EMP: 4, FREQ: 5, DUE: 6, DUETIME: 7, PROOF: 8, STATUS: 9,
   INPUT: 10, DONE: 11, WA: 12, LASTAT: 13, LASTBY: 14, LASTPROOF: 15, CYCLENO: 16, MSG: 17 };
-const B_HEAD = ['Cycle ID', 'Task ID', 'Task', 'Assigned To', 'Frequency', 'Due Date', 'Due By',
-  'Proof Required', 'Status (auto)', '✍️ ENTER HERE: Ticket ID / Daily Update', '✅ Mark Done',
-  'WhatsApp (daily task)', 'Last Completed At', 'Last Completed By', 'Last Proof', 'Cycle #', 'System Message'];
+const B_HEAD = ['Cycle ID', 'Task ID', 'Task', 'Who', 'How often', 'Due date', 'Due time',
+  'Proof needed', 'Status', '✍️ STEP 1: Type Ticket ID / today\'s update', '✅ STEP 2: Tick when done',
+  '📲 WhatsApp (daily task)', 'Last done at', 'Last done by', 'Last proof', 'Cycle #', '💬 Message from the system'];
 
 // Task_Master columns
-const M_HEAD = ['Task ID', 'Task Name', 'Assigned To', 'Employee Email', 'Frequency', 'Cycle Days',
-  'Working Days Only', 'Due By (HH:mm)', 'Proof Type', 'How to Complete', 'First Due Date', 'Active'];
+const M_HEAD = ['Task ID (auto)', '✍️ Task name', '✍️ Who will do it', 'Email (optional)', '✍️ How often',
+  'Cycle days (auto)', 'Working days only (auto)', '✍️ Due time (HH:mm)', 'Proof type (auto)',
+  'How to complete (instructions)', 'First due date (auto = today)', 'Active (auto = Yes)'];
+const FREQS = ['Daily', 'Every 7 days', 'Every 15 days', 'Every 30 days'];
 
 // Manager_Console columns – ONE row per overdue cycle (alert / escalation tracker)
 const C = { CYCLE: 1, TASKID: 2, TASK: 3, EMP: 4, DUEAT: 5, DETECTED: 6, ALERTED: 7, ACTION: 8, ACK: 9,
@@ -96,13 +98,79 @@ function tasks_() {
   if (n >= 2) sh.getRange(2, 1, n - 1, 12).getValues().forEach(r => {
     const id = String(r[0]).trim(); if (!id) return;
     o[id] = { id, name: String(r[1]), emp: String(r[2]).trim(), email: String(r[3]).trim(), freq: String(r[4]),
-      days: Number(r[5]) || 1, workOnly: String(r[6]).toLowerCase().indexOf('y') === 0, dueTime: timeStr_(r[7]),
+      days: Number(r[5]) || freqDays_(r[4]), workOnly: String(r[6]).toLowerCase().indexOf('y') === 0, dueTime: timeStr_(r[7]),
       proof: String(r[8]).trim() || 'Ticket ID', how: String(r[9]),
       firstDue: (r[10] instanceof Date) ? r[10] : null, active: String(r[11]).trim() };
   });
   return (TASKS_CACHE_ = o);
 }
 function isDaily_(t) { return t.days === 1; }
+function freqDays_(f) {
+  const s = String(f || '').toLowerCase();
+  if (s.indexOf('daily') >= 0 || s.indexOf('every day') >= 0) return 1;
+  const m = s.match(/(\d+)/); return m ? Number(m[1]) : 0;
+}
+
+/* ================================ ADD / EDIT TASKS (Task_Master) ================================ */
+// The owner only types: Task name, Who, How often (+ optional due time). Everything else is auto-filled
+// and the task appears on Task_Board immediately. Active = No removes it from Task_Board.
+function onMasterEdit_(row0, nrows) {
+  const sh = sh_(SH.MASTER);
+  const ids = lastRowByCol_(sh, 1) > 1 ? sh.getRange(2, 1, lastRowByCol_(sh, 1) - 1, 1).getValues().map(r => String(r[0])) : [];
+  let maxN = 0;
+  ids.forEach(id => { const m = id.match(/^T(\d+)$/); if (m) maxN = Math.max(maxN, Number(m[1])); });
+  const msgs = [];
+  for (let row = row0; row < row0 + nrows; row++) {
+    if (row < 2) continue;
+    const rg = sh.getRange(row, 1, 1, 12), r = rg.getValues()[0];
+    const name = String(r[1]).trim(), who = String(r[2]).trim(), freq = String(r[4]).trim();
+    if (!name || !who || !freq) continue;                     // row not complete yet
+    const days = freqDays_(freq);
+    if (!days) { msgs.push('Row ' + row + ': "How often" must be Daily or "Every N days"'); continue; }
+    if (/^X\d/.test(String(r[0]))) continue;                  // test tasks are managed by the test runner
+    if (!String(r[0]).trim()) { maxN++; r[0] = 'T' + ('0' + maxN).slice(-2); }
+    r[5] = days;
+    if (!String(r[6]).trim()) r[6] = days === 1 ? 'Yes' : 'No';
+    if (!String(r[7]).trim()) r[7] = days === 1 ? '11:00' : '18:00';
+    if (!String(r[8]).trim()) r[8] = days === 1 ? 'Daily Update' : 'Ticket ID';
+    if (!String(r[9]).trim()) r[9] = days === 1
+      ? 'Type today\'s update in STEP 1 → tap 📲 to post it in WhatsApp → tick STEP 2'
+      : 'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2';
+    if (!(r[10] instanceof Date)) r[10] = dateOnly_(sysNow_());
+    if (!String(r[11]).trim()) r[11] = 'Yes';
+    sh.getRange(row, 8).setNumberFormat('@');
+    r[7] = timeStr_(r[7]);
+    rg.setValues([r]);
+  }
+  TASKS_CACHE_ = null;
+  const added = syncBoard_();
+  const updated = refreshBoardFromMaster_();
+  SpreadsheetApp.flush();
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast((added ? '✅ ' + added + ' new task(s) added to Task_Board. ' : '') +
+      (updated ? 'Task_Board updated. ' : '') + msgs.join(' '), 'Task_Master', 6);
+  } catch (x) {}
+}
+// Keeps name / who / frequency / due time / proof on Task_Board in step with Task_Master; Active = No removes the row.
+function refreshBoardFromMaster_() {
+  const sh = sh_(SH.BOARD), tasks = tasks_(), n = lastRowByCol_(sh, 2);
+  if (n < 2) return 0;
+  const v = sh.getRange(2, 1, n - 1, 8).getValues();
+  let changed = 0;
+  for (let i = v.length - 1; i >= 0; i--) {
+    const t = tasks[String(v[i][1])];
+    if (!t) continue;
+    if (t.active.toLowerCase() === 'no') { sh.deleteRow(i + 2); changed++; continue; }
+    const want = [t.name, t.emp, t.freq];
+    if (String(v[i][2]) !== want[0] || String(v[i][3]) !== want[1] || String(v[i][4]) !== want[2] ||
+        timeStr_(v[i][6]) !== t.dueTime || String(v[i][7]) !== t.proof) {
+      sh.getRange(i + 2, 3, 1, 3).setValues([want]);
+      sh.getRange(i + 2, 7, 1, 2).setValues([[t.dueTime, t.proof]]);
+      changed++;
+    }
+  }
+  return changed;
+}
 
 /* ================================ CYCLE LOGIC ================================ */
 // Next due date is anchored to the schedule (previous due + N days), never typed by the employee.
@@ -272,6 +340,12 @@ function applyAck_(row, who) {
 function handleEdit(e) {
   if (!e || !e.range) return;
   const sh = e.range.getSheet(), name = sh.getName();
+  if (name === SH.MASTER) {
+    const lk = LockService.getDocumentLock();
+    if (!lk.tryLock(20000)) return;
+    try { onMasterEdit_(e.range.getRow(), e.range.getNumRows()); } finally { lk.releaseLock(); }
+    return;
+  }
   if (name !== SH.BOARD && name !== SH.CONSOLE) return;
   const col = e.range.getColumn(), r0 = e.range.getRow(), nr = e.range.getNumRows();
   const watch = name === SH.BOARD ? [B.DONE] : [C.ACK, C.ACTION];
@@ -314,7 +388,7 @@ function runMonitor_(opts) {
     CFG_CACHE_ = null; TASKS_CACHE_ = null;
     const now = sysNow_(), tasks = tasks_();
     const grace = cfgNum_('ALERT_GRACE_MIN', 0), ackSla = cfgNum_('ACK_SLA_HOURS', 4), resSla = cfgNum_('RESOLVE_SLA_HOURS', 24);
-    if (!only) syncBoard_();
+    if (!only) { syncBoard_(); refreshBoardFromMaster_(); }
     const bsh = sh_(SH.BOARD), csh = sh_(SH.CONSOLE);
     const bn = lastRowByCol_(bsh, 1);
     const bv = bn > 1 ? bsh.getRange(2, 1, bn - 1, 17).getValues() : [];
@@ -515,8 +589,28 @@ function setupSystem() {
       ['T04', 'Portal Task C', 'Employee D', '', 'Every 30 days', 30, 'No', '18:00', 'Ticket ID',
         'Do the task on the portal → type the Ticket ID in col J → tick ✅ Done', addDays_(today, 10), 'Yes']]);
   }
+  const mN = lastRowByCol_(m, 1);
+  if (mN > 1) {                                   // refresh old instruction wording
+    const jr = m.getRange(2, 10, mN - 1, 1), jv = jr.getValues();
+    jv.forEach(r => {
+      if (String(r[0]).indexOf('col J') >= 0) r[0] = String(r[0]).indexOf('WhatsApp') >= 0
+        ? 'Type today\'s update in STEP 1 → tap 📲 to post it in WhatsApp → tick STEP 2'
+        : 'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2';
+    });
+    jr.setValues(jv);
+  }
+  m.getRange('A1:L1').setBackground('#9e9e9e');                       // auto columns = grey
+  ['B1', 'C1', 'E1', 'H1'].forEach(a => m.getRange(a).setBackground('#b45f06'));   // you type = orange
+  m.getRange('J1').setBackground('#7b3f00');
+  m.getRange('B1').setNote('ADD A NEW TASK: go to the first empty row and fill the ORANGE columns – Task name, Who, How often (and Due time if you want). Everything else fills itself and the task appears on Task_Board immediately.');
+  m.getRange('E1').setNote('Daily, Every 7 days, Every 15 days, Every 30 days – or type any "Every N days".');
+  m.getRange('L1').setNote('Set to No to stop a task – it is removed from Task_Board.');
+  m.getRange('B2:C200').setBackground('#fff2cc'); m.getRange('E2:E200').setBackground('#fff2cc');
+  m.getRange('H2:H200').setBackground('#fff2cc');
+  m.getRange('A2:A200').setFontColor('#777777'); m.getRange('F2:G200').setFontColor('#777777');
+  m.getRange('I2:I200').setFontColor('#777777'); m.getRange('K2:L200').setFontColor('#777777');
   m.getRange('E2:E200').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(['Daily', 'Every 7 days', 'Every 15 days', 'Every 30 days'], true).setAllowInvalid(true).build());
+    .requireValueInList(FREQS, true).setAllowInvalid(true).build());
   m.getRange('G2:G200').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No']).build());
   m.getRange('I2:I200').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Ticket ID', 'Daily Update']).build());
   m.getRange('L2:L200').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No', 'TEST']).build());
@@ -526,11 +620,11 @@ function setupSystem() {
   // ---- Task_Board (employee operating sheet)
   const b = sh_(SH.BOARD);
   b.getRange(1, 1, 1, B_HEAD.length).setValues([B_HEAD]); styleHead_(b, B_HEAD.length, '#1f3864');
-  b.getRange('I1').setFormula('={"Status (auto)";ARRAYFORMULA(IF(F2:F="","",IF(SYS_NOW>F2:F+TIMEVALUE(G2:G),' +
+  b.getRange('I1').setFormula('={"Status";ARRAYFORMULA(IF(F2:F="","",IF(SYS_NOW>F2:F+TIMEVALUE(G2:G),' +
     '"🔴 OVERDUE · "&TEXT(SYS_NOW-(F2:F+TIMEVALUE(G2:G)),"[h]")&" h late",IF(INT(SYS_NOW)=F2:F,' +
     '"🟡 DUE TODAY by "&G2:G,"🟢 Open · due in "&(F2:F-INT(SYS_NOW))&" day(s)"))))}');
-  b.getRange('L1').setFormula('={"WhatsApp (daily task)";ARRAYFORMULA(IF(H2:H<>"Daily Update","",IF(J2:J="",' +
-    '"① type update in column J",HYPERLINK("https://wa.me/?text="&ENCODEURL("Daily Ops Update – "&TEXT(F2:F,"dd-mmm-yyyy")&": "&J2:J),' +
+  b.getRange('L1').setFormula('={"📲 WhatsApp (daily task)";ARRAYFORMULA(IF(H2:H<>"Daily Update","",IF(J2:J="",' +
+    '"⬅ type the update in STEP 1",HYPERLINK("https://wa.me/?text="&ENCODEURL("Daily Ops Update – "&TEXT(F2:F,"dd-mmm-yyyy")&": "&J2:J),' +
     '"📲 Post this update to WhatsApp"))))}');
   b.getRange('J1:K1').setBackground('#b45f06');
   b.getRange('F:F').setNumberFormat('dd-mmm-yyyy (ddd)'); b.getRange('G:G').setNumberFormat('@');
@@ -539,6 +633,24 @@ function setupSystem() {
   b.setFrozenColumns(4);
   [125, 60, 190, 105, 105, 130, 65, 105, 190, 290, 75, 200, 135, 170, 170, 60, 420].forEach((w, i) => b.setColumnWidth(i + 1, w));
   b.getRange('A2:Q200').setVerticalAlignment('middle').setWrap(true);
+  b.getRange('C2:C200').setFontWeight('bold');
+  b.getRange('K1').setNote('Tick this AFTER typing the Ticket ID / update in STEP 1. The system records it and creates your next cycle.');
+  b.getRange('J1').setNote('Portal task: type the Ticket ID from the portal. Daily task: type the update you are sharing in WhatsApp.');
+  // hide technical columns (still used by the system)
+  b.showColumns(1, 17);
+  b.hideColumns(B.CYCLE); b.hideColumns(B.TASKID); b.hideColumns(B.CYCLENO);
+  // colour whole rows: red = late, yellow = due today, grey = 🧪 test rows
+  const cf = (a1s, formula, bg, fc) => {
+    const r = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground(bg);
+    if (fc) r.setFontColor(fc);
+    return r.setRanges(a1s.map(a => b.getRange(a))).build();
+  };
+  b.setConditionalFormatRules([
+    cf(['A2:I200', 'L2:Q200'], '=REGEXMATCH($B2,"^X")', '#eeeeee', '#888888'),
+    cf(['A2:I200', 'L2:Q200'], '=REGEXMATCH($I2,"OVERDUE")', '#f4cccc'),
+    cf(['A2:I200', 'L2:Q200'], '=REGEXMATCH($I2,"DUE TODAY")', '#fff2cc'),
+    cf(['A2:I200', 'L2:Q200'], '=REGEXMATCH($I2,"Open")', '#e6f4ea')
+  ]);
   syncBoard_();
 
   // ---- Manager_Console
@@ -549,6 +661,16 @@ function setupSystem() {
   c.getRange('H2:I500').setBackground('#fff2cc'); c.getRange('L2:L500').setBackground('#fff2cc');
   ['E', 'F', 'G', 'J', 'M', 'N'].forEach(col => c.getRange(col + ':' + col).setNumberFormat('dd-mmm hh:mm'));
   c.setFrozenColumns(4);
+  c.showColumns(1, 17); c.hideColumns(C.CYCLE); c.hideColumns(C.TASKID); c.hideColumns(C.OUTCOME);
+  const ccf = (formula, bg) => SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula)
+    .setBackground(bg).setRanges([c.getRange('A2:G500'), c.getRange('J2:K500'), c.getRange('M2:Q500')]).build();
+  c.setConditionalFormatRules([
+    ccf('=REGEXMATCH($P2,"scalated to leadership")', '#f4cccc'),
+    ccf('=REGEXMATCH($P2,"awaiting")', '#fce5cd'),
+    ccf('=REGEXMATCH($P2,"Resolved|closed")', '#d9ead3')
+  ]);
+  c.getRange('H1').setNote('MANAGER: after the alert email, choose what you did here …');
+  c.getRange('I1').setNote('… then tick here. Who + when are recorded. Not ticked within 4 h → leadership is informed.');
   [125, 60, 190, 105, 105, 105, 105, 200, 95, 95, 150, 200, 105, 105, 260, 290, 90].forEach((w, i) => c.setColumnWidth(i + 1, w));
 
   // ---- Logs
@@ -573,6 +695,11 @@ function setupSystem() {
   let links = {};
   try { links = createFilterViews_(); } catch (x) { links = { _error: x.message }; }
   buildStartHere_(links);
+
+  // tab colours: purple = guide, green = workers, blue = manager, orange = owner adds tasks, grey = system
+  [[SH.START, '#8e7cc3'], [SH.BOARD, '#34a853'], [SH.DASH, '#4285f4'], [SH.CONSOLE, '#4285f4'],
+   [SH.MASTER, '#ff9900'], [SH.LOG, '#999999'], [SH.EMAIL, '#999999'], [SH.RUN, '#999999'],
+   [SH.TEST, '#00acc1'], [SH.CONFIG, '#999999']].forEach(x => sh_(x[0]).setTabColor(x[1]));
 
   const s1 = ss.getSheetByName('Sheet1');
   if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s1);
@@ -608,6 +735,9 @@ function buildDashboard_() {
   d.getRange('A19').setFormula('=IFERROR(QUERY(Task_Board!A1:Q,"select D, C, F, G, I where I contains \'OVERDUE\' or I contains \'DUE TODAY\' order by F",1),"Nothing pending ✔")');
   d.getRange('G18').setValue('📣 Open alerts & escalations').setFontWeight('bold');
   d.getRange('G19').setFormula('=IFERROR(QUERY(Manager_Console!A1:Q,"select D, C, E, G, I, N, P where P contains \'awaiting\' or P contains \'scalated to leadership\'",1),"No open alerts ✔")');
+  d.getRange('C20:C200').setNumberFormat('dd-mmm-yyyy');
+  d.getRange('I20:J200').setNumberFormat('dd-mmm hh:mm');
+  d.getRange('L20:L200').setNumberFormat('dd-mmm hh:mm');
   [170, 90, 90, 90, 110, 110, 110, 90, 90, 100, 110, 110, 260].forEach((w, i) => d.setColumnWidth(i + 1, w));
   d.setFrozenRows(4);
 }
@@ -657,70 +787,67 @@ function createFilterViews_() {
   return out;
 }
 function buildStartHere_(links) {
-  const s = sh_(SH.START); s.clear(); s.setHiddenGridlines(true);
+  const s = sh_(SH.START); s.clear(); s.clearNotes(); s.setHiddenGridlines(true);
+  s.getRange('A:C').breakApart();
   const url = ss_().getUrl(), gid = n => sh_(n).getSheetId();
-  const L = [];
-  const add = (a, b, style) => L.push([a, b || '', style || '']);
-  add('ALLO INNOWARE – Recurring Task Tracking, Pending Reports & Escalation (working prototype)', '', 'title');
-  add('Flow: task becomes due → employee acts → enters proof once → cycle closes & next cycle auto-created → overdue detected → same-day manager email → manager acknowledges → leadership escalation if SLA breached.', '', 'note');
-  add('');
-  add('1. FOR EMPLOYEES – work ONLY in Task_Board (one row = your current task cycle)', '', 'h');
-  Object.keys(links).filter(k => k !== '_error').forEach(n =>
-    add('   Open my personal pending-task view →', '=HYPERLINK("' + url + '#gid=' + gid(SH.BOARD) + '&fvid=' + links[n] + '","👤 ' + n + ' – My Pending Tasks")'));
-  if (links._error) add('   (Personal views: Task_Board → Data → Filter views)', '');
-  add('   Portal task (7 / 15 / 30 days): do the task on the portal → type the Ticket ID in column J → tick ✅ column K. That is all.');
-  add('   Daily Ops Update: type today\'s update in column J → click "📲 Post this update to WhatsApp" (column L) → the same text opens in WhatsApp, send it to the Ops group → tick ✅ column K.');
-  add('   The system then stamps WHO + WHEN + PROOF into Completion_Log, updates the manager console, and creates the next cycle with the next due date. The employee never opens another sheet.');
-  add('   Wrong / missing / re-used Ticket ID, or a too-short daily update → the tick is reversed and column Q tells the employee what to fix.');
-  add('');
-  add('2. DAILY TASK – proposed completion method ("write once, post from the sheet")', '', 'h');
-  add('   Problem: a WhatsApp post creates no Ticket ID and WhatsApp groups cannot be read by Google Sheets without a paid Business API.');
-  add('   Method: the employee writes the daily update ONCE in Task_Board column J. Column L turns it into a one-tap WhatsApp share link, so the exact same text is posted to the group (no retyping). Ticking Done records the update text itself as the proof, plus who/when.');
-  add('   Proof quality: minimum 15 characters, timestamp vs. 11:00 cut-off = On time / Late. The manager can compare the log text with the group message at any time.');
-  add('   If nothing is entered by end of the working day, the cycle is automatically closed as MISSED (logged), the manager is alerted, and a new cycle opens the next working day (Mon–Sat, configurable).');
-  add('   Future upgrade: WhatsApp Business Cloud API webhook → Apps Script doPost → auto-tick Done when the employee posts in the group.');
-  add('');
-  add('3. MANAGER – Manager_Dashboard (everyone at once) + Manager_Console (alerts)', '', 'h');
-  add('   Manager_Dashboard: open / due today / overdue / awaiting ack / escalated / on-time % per employee, plus live lists. No need to check each employee.');
-  add('   After the alert email the manager must: (1) follow up with the employee, (2) in Manager_Console choose a Manager Action, (3) tick Acknowledged (who + when are stamped). The row then shows if the task was completed afterwards.');
-  add('');
-  add('4. ESCALATION / SLA LOGIC (Config sheet, all values editable)', '', 'h');
-  add('   Stage', 'Rule', 'sla');
-  add('   Due time', 'Daily task: 11:00 on each working day.  Portal tasks: 18:00 on the due date. Status turns 🔴 OVERDUE automatically.');
-  add('   L1 – Manager alert', 'Monitor runs every 30 min → first run after the due time (+ grace, default 0) sends ONE consolidated email listing every newly overdue task. Always the SAME DAY (≤30 min after due).');
-  add('   Manager action', 'Acknowledge within 4 h (ACK_SLA_HOURS): choose action + tick Acknowledged.');
-  add('   L2 – Leadership (no ack)', 'Alert not acknowledged 4 h after it was sent → escalate. Reason: the manager is the control point; silence = control failure, leadership must know the same day.');
-  add('   L2 – Leadership (not done)', 'Task still not completed 24 h after the alert, even if acknowledged → escalate. Reason: 24 h = one full working day for the employee to finish after the follow-up.');
-  add('   Manager-requested', 'Manager Action = "Escalate to leadership now" → escalated at the next run.');
-  add('   Missed daily task', 'If the manager acknowledges it, it is closed (cannot be done late). If not acknowledged in 4 h → leadership.');
-  add('   Resolution', 'As soon as the employee completes the task the row becomes ✅ Resolved – no further emails.');
-  add('   Anti-spam', 'Max ONE manager email and ONE leadership email per task cycle; all items of a run are batched into one email; the timestamp in Manager_Console is the guard, so re-runs never resend.');
-  add('');
-  add('5. NO-DUPLICATE GUARANTEES', '', 'h');
-  add('   One Task_Board row per task (key = Task ID) · one Manager_Console row per cycle (key = Cycle ID) · one Completion_Log row per cycle (checked before writing) · same Ticket ID cannot be used twice · LockService prevents two runs/edits at the same time.');
-  add('');
-  add('6. SHEETS', '', 'h');
-  [[SH.BOARD, 'Employee operating sheet (the only place employees edit)'], [SH.DASH, 'Manager overview'],
-   [SH.CONSOLE, 'Alerts, acknowledgement, escalation tracker'], [SH.MASTER, 'Recurring task master (add tasks here)'],
-   [SH.LOG, 'Every closed cycle: who / when / proof / on time'], [SH.EMAIL, 'Every email sent'],
-   [SH.RUN, 'Every automation run (success / failure)'], [SH.TEST, 'Test 1–8 evidence'], [SH.CONFIG, 'Emails, SLA hours, working days']]
-    .forEach(x => add('   ', '=HYPERLINK("' + url + '#gid=' + gid(x[0]) + '","' + x[0] + '")  ', 'link:' + x[1]));
-  add('');
-  add('7. TESTS: menu ⚙️ Task System → "Run all test cases (1–8)". They use separate 🧪 test tasks and a simulated clock, send real [TEST] emails, and write PASS/FAIL evidence to Test_Results.', '', 'h');
+  const link = (n, label) => '=HYPERLINK("' + url + '#gid=' + gid(n) + '","' + (label || n) + '")';
+  const rows = [];   // [colA, colB, style]
+  const add = (a, b, st) => rows.push([a || '', b || '', st || '']);
 
-  const vals = L.map(r => [r[0], r[1].indexOf('=') === 0 ? '' : r[1]]);
+  add('🗂️  RECURRING TASK SYSTEM – how to use it', '', 'title');
+  add('Workers tick their task once. The sheet remembers everything, reminds the manager, and tells the bosses only when something is really wrong.', '', 'sub');
+  add();
+  add('👷  I AM A WORKER', '', 'h-green');
+  add('Where do I work?', link(SH.BOARD, '👉 Open Task_Board (green tab)'));
+  Object.keys(links).filter(k => k !== '_error').forEach(n =>
+    add('   Only my tasks:', '=HYPERLINK("' + url + '#gid=' + gid(SH.BOARD) + '&fvid=' + links[n] + '","👤 ' + n + '")'));
+  add('Portal task (7 / 15 / 30 days)', 'Do the task on the portal  →  STEP 1: type the Ticket ID  →  STEP 2: tick ✅.  Done!');
+  add('Daily WhatsApp update', 'STEP 1: type today\'s update  →  tap 📲 to post the same text in WhatsApp  →  STEP 2: tick ✅.');
+  add('What happens next?', 'The sheet saves who + when + proof, and shows your NEXT due date by itself.');
+  add('Row colours', '🟢 green = not due yet     🟡 yellow = due today     🔴 red = LATE');
+  add();
+  add('👩‍💼  I AM THE MANAGER', '', 'h-blue');
+  add('See everyone at once', link(SH.DASH, '👉 Open Manager_Dashboard (blue tab)'));
+  add('Got a "Pending task" email?', link(SH.CONSOLE, '👉 Open Manager_Console') + '');
+  add('What must I do?', '1) Call / message the worker   2) choose "Manager Action"   3) tick ✅ Acknowledged  – within 4 hours.');
+  add('If I don\'t?', 'Not acknowledged in 4 h, or task still not done 24 h after the email  →  bosses get an email automatically.');
+  add();
+  add('🧑‍💼  I AM THE OWNER – how do I give a new task?', '', 'h-orange');
+  add('Where?', link(SH.MASTER, '👉 Open Task_Master (orange tab)'));
+  add('How?', 'Go to the first empty row and fill only the ORANGE columns: Task name, Who will do it, How often (+ Due time).');
+  add('Then?', 'Everything else fills itself and the task appears on Task_Board for that worker immediately.');
+  add('Stop a task?', 'Set "Active" to No.');
+  add();
+  add('⏱️  ALERT TIMING (rules)', '', 'h-grey');
+  add('Deadline passes', 'Within 30 min → ONE email to the manager (same day).');
+  add('Manager silent 4 h', '→ email to the bosses (leadership).');
+  add('Still not done after 24 h', '→ email to the bosses (leadership).');
+  add('Task gets done', '→ everything stops. No spam: max 1 manager email + 1 boss email per task cycle.');
+  add('Daily task missed', 'At end of the day it is marked MISSED, manager is told, and a new task opens for the next working day.');
+  add();
+  add('⚙️  SYSTEM SHEETS (no need to touch)', '', 'h-grey');
+  add(link(SH.LOG), 'Every finished task: who, when, ticket / update, on time or late');
+  add(link(SH.EMAIL), 'Every email the system sent');
+  add(link(SH.RUN), 'Every automatic check (runs every 30 min)');
+  add(link(SH.TEST), 'Proof: Test 1–8 all passed');
+  add(link(SH.CONFIG), 'Manager / boss email addresses and time limits');
+
+  const vals = rows.map(r => [r[0].indexOf('=') === 0 ? '' : r[0], r[1].indexOf('=') === 0 ? '' : r[1]]);
   s.getRange(1, 1, vals.length, 2).setValues(vals);
-  L.forEach((r, i) => {
-    const row = i + 1, rg = s.getRange(row, 1, 1, 2);
+  const colors = { 'h-green': '#34a853', 'h-blue': '#4285f4', 'h-orange': '#ff9900', 'h-grey': '#666666' };
+  rows.forEach((r, i) => {
+    const row = i + 1;
+    if (r[0].indexOf('=') === 0) s.getRange(row, 1).setFormula(r[0]);
     if (r[1].indexOf('=') === 0) s.getRange(row, 2).setFormula(r[1]);
-    if (r[2].indexOf('link:') === 0) s.getRange(row, 1).setValue('   ' + r[2].slice(5));
-    if (r[2] === 'title') rg.setFontSize(15).setFontWeight('bold').setFontColor('#1f3864');
-    if (r[2] === 'h') s.getRange(row, 1).setFontWeight('bold').setBackground('#dbe5f1').setFontSize(11);
-    if (r[2] === 'sla') rg.setFontWeight('bold');
-    if (r[2] === 'note') s.getRange(row, 1).setFontStyle('italic');
+    if (r[2] === 'title') s.getRange(row, 1).setFontSize(18).setFontWeight('bold').setFontColor('#1f3864');
+    if (r[2] === 'sub') s.getRange(row, 1).setFontStyle('italic').setFontColor('#555555').setFontSize(11);
+    if (colors[r[2]]) { s.getRange(row, 1, 1, 2).merge().setBackground(colors[r[2]]).setFontColor('#ffffff')
+      .setFontWeight('bold').setFontSize(13); s.setRowHeight(row, 32); }
+    if (!r[2] && r[0]) s.getRange(row, 1).setFontWeight('bold');
   });
-  s.setColumnWidth(1, 330); s.setColumnWidth(2, 900);
-  s.getRange(1, 1, vals.length, 2).setWrap(false).setVerticalAlignment('middle');
+  s.getRange(1, 1, vals.length, 2).setVerticalAlignment('middle');
+  s.getRange(1, 2, vals.length, 1).setWrap(true);
+  s.setColumnWidth(1, 280); s.setColumnWidth(2, 820);
 }
 
 /* ================================ MENU ================================ */
