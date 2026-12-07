@@ -2,6 +2,22 @@
 
 A Google Sheets system for recurring team tasks (Daily, 7, 15 and 30 days). It tells each employee what is pending, records each completion from one place, emails the manager the same day when a task is missed, and escalates to leadership when the deadlines below are missed.
 
+## Example data (an e-commerce operations team)
+| ID | Task | Who | How often | Proof |
+|---|---|---|---|---|
+| T01 | Daily Operations Update – post in WhatsApp Ops group | Ravi Sharma (Employee A) | Daily, by 11:00 | The update text itself |
+| T02 | Amazon Seller Central – stock & price sync | Sonu Patel (Employee B) | Every 7 days | Ticket ID, e.g. `AMZ-CASE-18562934` |
+| T03 | Flipkart returns & claims reconciliation | Amit Verma (Employee C) | Every 15 days | Ticket ID |
+| T04 | Monthly payment settlement check (Amazon + Flipkart) | Neha Gupta (Employee D) | Every 30 days | Ticket ID |
+| T05 | Myntra listing quality audit | Amit Verma (Employee C) | Every 7 days | Ticket ID |
+
+Manager: **Priya Mehta (Ops Manager)**. Leadership: the founder's office.
+
+**Real run recorded in the sheet:** Ravi missed the 11:00 deadline, so Priya got the same-day alert at 17:21. Ravi then posted the update at 17:22 (logged as "Late by 6.4 h"), the alert became ✅ Resolved, and tomorrow's cycle was created. Sonu closed the Amazon sync with ticket `AMZ-CASE-18562934` (on time), and the next cycle is due 14-Dec.
+
+## How to add a task
+Open **Task_Master** and fill only the orange columns: *Task name*, *Who will do it*, *How often* (and optionally *Due time*). The Task ID, cycle days, proof type, instructions and start date fill themselves, and the task appears on **Task_Board** immediately. Set *Active* to `No` to stop a task.
+
 ## Files
 - `Code.gs` – the full Apps Script. Paste it into the sheet's Apps Script editor and run `setupSystem()` once.
 

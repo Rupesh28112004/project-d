@@ -553,7 +553,7 @@ function setupSystem() {
   if (cfg.getLastRow() < 2) {
     cfg.getRange(1, 1, 11, 3).setValues([
       ['Setting', 'Value', 'Meaning'],
-      ['MANAGER_NAME', 'Ops Manager', 'Name used in alert emails'],
+      ['MANAGER_NAME', 'Priya Mehta (Ops Manager)', 'Name used in alert emails'],
       ['MANAGER_EMAIL', owner, 'Receives the same-day pending-task alert'],
       ['LEADERSHIP_EMAILS', owner, 'Comma-separated list – receives escalations'],
       ['WORKING_DAYS', 'Mon,Tue,Wed,Thu,Fri,Sat', 'Daily tasks are due only on these days'],
@@ -579,15 +579,17 @@ function setupSystem() {
   m.getRange('H:H').setNumberFormat('@'); m.getRange('K:K').setNumberFormat('dd-mmm-yyyy');
   if (lastRowByCol_(m, 1) < 2) {
     const today = dateOnly_(new Date());
-    m.getRange(2, 1, 4, 12).setValues([
-      ['T01', 'Daily Operations Update', 'Employee A', '', 'Daily', 1, 'Yes', '11:00', 'Daily Update',
-        'Type today\'s ops update in col J → click "📲 Post to WhatsApp" (col L) → tick ✅ Done', today, 'Yes'],
-      ['T02', 'Portal Task A', 'Employee B', '', 'Every 7 days', 7, 'No', '18:00', 'Ticket ID',
-        'Do the task on the portal → type the Ticket ID in col J → tick ✅ Done', today, 'Yes'],
-      ['T03', 'Portal Task B', 'Employee C', '', 'Every 15 days', 15, 'No', '18:00', 'Ticket ID',
-        'Do the task on the portal → type the Ticket ID in col J → tick ✅ Done', addDays_(today, 3), 'Yes'],
-      ['T04', 'Portal Task C', 'Employee D', '', 'Every 30 days', 30, 'No', '18:00', 'Ticket ID',
-        'Do the task on the portal → type the Ticket ID in col J → tick ✅ Done', addDays_(today, 10), 'Yes']]);
+    m.getRange(2, 1, 5, 12).setValues([
+      ['T01', 'Daily Operations Update – post in WhatsApp Ops group', 'Ravi Sharma (Employee A)', '', 'Daily', 1, 'Yes', '11:00', 'Daily Update',
+        'Type today\'s update in STEP 1 → tap 📲 to post it in WhatsApp → tick STEP 2', today, 'Yes'],
+      ['T02', 'Amazon Seller Central – stock & price sync', 'Sonu Patel (Employee B)', '', 'Every 7 days', 7, 'No', '18:00', 'Ticket ID',
+        'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2', today, 'Yes'],
+      ['T03', 'Flipkart returns & claims reconciliation', 'Amit Verma (Employee C)', '', 'Every 15 days', 15, 'No', '18:00', 'Ticket ID',
+        'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2', addDays_(today, 3), 'Yes'],
+      ['T04', 'Monthly payment settlement check (Amazon + Flipkart)', 'Neha Gupta (Employee D)', '', 'Every 30 days', 30, 'No', '18:00', 'Ticket ID',
+        'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2', addDays_(today, 10), 'Yes'],
+      ['T05', 'Myntra listing quality audit', 'Amit Verma (Employee C)', '', 'Every 7 days', 7, 'No', '18:00', 'Ticket ID',
+        'Do the task on the portal → type the Ticket ID in STEP 1 → tick STEP 2', today, 'Yes']]);
   }
   const mN = lastRowByCol_(m, 1);
   if (mN > 1) {                                   // refresh old instruction wording
