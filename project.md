@@ -11,7 +11,7 @@
 ---
 
 ## 1. Simple Apps Script UI (`UI.html`)
-Instead of hunting across 10 spreadsheet tabs and wide columns, everyone can use the 4-tab **Task Tracker UI** (available as a **Popup / Sidebar inside Google Sheets** or as a **Web App link** via `doGet()`):
+Instead of hunting across spreadsheet tabs and wide columns, everyone can use the 4-tab **Task Tracker UI** (available as a **Popup / Sidebar inside Google Sheets** or as a **Web App link** via `doGet()`):
 
 1. **👷 My Tasks (Employee View)**
    - One-click filter by employee name (remembered automatically).
@@ -25,8 +25,9 @@ Instead of hunting across 10 spreadsheet tabs and wide columns, everyone can use
 3. **🧑‍💼 Tasks & Settings (Owner View)**
    - Simple 4-field form to add new recurring tasks (`Task Name`, `Assigned To`, `Frequency`, `Due Time`).
    - Pause/Resume existing tasks + edit SLA/Email settings (`ACK_SLA_HOURS`, `RESOLVE_SLA_HOURS`, `EMAIL_MODE`).
-4. **📜 History & Tests**
-   - One-click **▶ Run All 8 Tests** and **🧹 Remove 🧪 Test Rows**, plus recent completion and email audit tables.
+4. **📜 History**
+   - Recent completions and missed cycles.
+   - **▶ Run Self-Check**: runs the 8 required tests on temporary rows, sends no real emails, deletes the rows afterwards and writes the full result of each test to the `Test_Results` tab.
 
 ---
 
@@ -34,4 +35,16 @@ Instead of hunting across 10 spreadsheet tabs and wide columns, everyone can use
 - **Google Sheet (`Task_Board`)** still works 100% directly if someone prefers editing cells (technical columns are hidden so the sheet fits cleanly on one screen).
 - **Automatic next cycle:** anchored to `due + N days` (or next working day for Daily tasks).
 - **Every 30 minutes:** `runMonitor()` checks overdue tasks, rolls missed daily cycles to `MISSED`, sends **1 consolidated manager email**, and escalates to leadership after **4 h** (no ack) or **24 h** (still unfinished).
-- **Tests 1–8:** `runAllTests()` exercises all 8 scenarios on isolated `🧪` test tasks (`X1`–`X5`) with simulated timestamps and writes pass/fail results to `Test_Results`.
+- **Tests 1–8:** `runAllTests()` runs all 8 scenarios on temporary rows with a simulated clock, then deletes them. The sheet keeps only real data; the result of each test (scenario, expected, actual, PASS/FAIL) is written to the `Test_Results` tab and shown in the App UI → History.
+- **Design reasoning** (daily-task method, SLA timing, limits): see `DESIGN.md`.
+
+## 3. Sheets (5 + How_It_Works guide + Test_Results)
+| Sheet | For | Purpose |
+|---|---|---|
+| Task_Board | Employees | Enter Ticket ID / update and tick Done |
+| Manager_Console | Manager | Overdue alerts, acknowledgement, escalations |
+| Task_Master | Owner | Add, pause or resume tasks |
+| Completion_Log | Everyone | History: who, when, proof, on time or late |
+| Config | Owner | Emails, time limits, working days |
+| How_It_Works | Everyone | Plain-language guide with examples: add a task, complete a portal task, complete the daily update, manager acknowledgement, escalation rules |
+| Test_Results | Reviewers | Last self-check: scenario, expected, actual, PASS/FAIL for Tests 1–8 |

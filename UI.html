@@ -200,7 +200,7 @@
     <button class="nav-tab active" data-tab="tasks" onclick="switchTab('tasks', this)">👷 My Tasks <span class="badge" id="navTaskBadge">0</span></button>
     <button class="nav-tab" data-tab="manager" onclick="switchTab('manager', this)">👩‍💼 Manager <span class="badge" id="navAlertBadge">0</span></button>
     <button class="nav-tab" data-tab="admin" onclick="switchTab('admin', this)">🧑‍💼 Tasks & Settings</button>
-    <button class="nav-tab" data-tab="history" onclick="switchTab('history', this)">📜 History & Tests</button>
+    <button class="nav-tab" data-tab="history" onclick="switchTab('history', this)">📜 History</button>
   </div>
 
   <div class="wrap">
@@ -215,7 +215,6 @@
     let STATE = null;
     let ACTIVE_TAB = 'tasks';
     let EMP_FILTER = localStorage.getItem('allo_emp_filter') || 'ALL';
-    let SHOW_TESTS = false;
     let SHOW_RESOLVED_ALERTS = false;
 
     const esc = s => String(s == null ? '' : s)
@@ -257,10 +256,10 @@
 
     function render() {
       if (!STATE) return;
-      document.getElementById('clockText').textContent = (STATE.isTestClock ? '🧪 TEST CLOCK: ' : 'As of ') + STATE.nowStr;
-      const realBoard = STATE.board.filter(x => !x.isTest);
+      document.getElementById('clockText').textContent = 'As of ' + STATE.nowStr;
+      const realBoard = STATE.board;
       const urgentCount = realBoard.filter(x => x.statusKind === 'overdue' || x.statusKind === 'today').length;
-      const openAlerts = STATE.alerts.filter(x => !x.isTest && x.needsAction).length;
+      const openAlerts = STATE.alerts.filter(x => x.needsAction).length;
       const tb = document.getElementById('navTaskBadge');
       tb.textContent = urgentCount || realBoard.length;
       tb.className = 'badge ' + (urgentCount ? 'badge-amber' : '');
@@ -276,9 +275,8 @@
 
     /* ---------------- TAB 1: EMPLOYEE TASKS ---------------- */
     function renderTasks() {
-      const hasTests = STATE.board.some(x => x.isTest);
-      const list = STATE.board.filter(x => (SHOW_TESTS || !x.isTest) && (EMP_FILTER === 'ALL' || x.emp === EMP_FILTER));
-      const emps = Array.from(new Set(STATE.board.filter(x => SHOW_TESTS || !x.isTest).map(x => x.emp))).sort();
+      const list = STATE.board.filter(x => EMP_FILTER === 'ALL' || x.emp === EMP_FILTER);
+      const emps = Array.from(new Set(STATE.board.map(x => x.emp))).sort();
       if (EMP_FILTER !== 'ALL' && emps.indexOf(EMP_FILTER) < 0) EMP_FILTER = 'ALL';
 
       const overdue = list.filter(x => x.statusKind === 'overdue').length;
@@ -288,9 +286,8 @@
       let html = `
         <div class="chips">
           <span class="muted">Filter by employee:</span>
-          <button class="chip ${EMP_FILTER === 'ALL' ? 'active' : ''}" onclick="setEmp('ALL')">All (${STATE.board.filter(x => SHOW_TESTS || !x.isTest).length})</button>
+          <button class="chip ${EMP_FILTER === 'ALL' ? 'active' : ''}" onclick="setEmp('ALL')">All (${STATE.board.length})</button>
           ${emps.map(e => `<button class="chip ${EMP_FILTER === e ? 'active' : ''}" data-emp="${esc(e)}" onclick="setEmp(this.dataset.emp)">${esc(e)}</button>`).join('')}
-          ${hasTests ? `<label class="muted" style="margin-left:auto;cursor:pointer"><input type="checkbox" ${SHOW_TESTS ? 'checked' : ''} onchange="SHOW_TESTS=this.checked;renderTasks()"> Show 🧪 test rows</label>` : ''}
         </div>
         <div class="kpis">
           <div class="kpi"><div class="kpi-label">Overdue</div><div class="kpi-val" style="color:var(--red)">${overdue}</div></div>
@@ -365,17 +362,17 @@
           render();
         })
         .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message || 'Error saving completion'); })
-        .uiCompleteTask(cycleId, proof);
+        .uiCompleteTask(cycleId, proof, EMP_FILTER === 'ALL' ? '' : EMP_FILTER);
     }
 
     /* ---------------- TAB 2: MANAGER VIEW ---------------- */
     function renderManager() {
-      const realBoard = STATE.board.filter(x => !x.isTest);
+      const realBoard = STATE.board;
       const overdue = realBoard.filter(x => x.statusKind === 'overdue').length;
       const today = realBoard.filter(x => x.statusKind === 'today').length;
-      const alerts = STATE.alerts.filter(x => (SHOW_TESTS || !x.isTest) && (SHOW_RESOLVED_ALERTS || x.needsAction));
-      const awaitAck = STATE.alerts.filter(x => !x.isTest && x.status.indexOf('awaiting') >= 0 && x.status.indexOf('acknowledgement') >= 0).length;
-      const escCount = STATE.alerts.filter(x => !x.isTest && x.status.indexOf('scalated to leadership') >= 0).length;
+      const alerts = STATE.alerts.filter(x => SHOW_RESOLVED_ALERTS || x.needsAction);
+      const awaitAck = STATE.alerts.filter(x => x.status.indexOf('awaiting') >= 0 && x.status.indexOf('acknowledgement') >= 0).length;
+      const escCount = STATE.alerts.filter(x => x.status.indexOf('scalated to leadership') >= 0).length;
 
       let html = `
         <div class="kpis">
@@ -484,7 +481,7 @@
     /* ---------------- TAB 3: ADMIN / TASKS & SETTINGS ---------------- */
     function renderAdmin() {
       const c = STATE.config;
-      const tasks = STATE.master.filter(t => !t.isTest);
+      const tasks = STATE.master;
       const html = `
         <div class="grid-2">
           <div class="card">
@@ -516,7 +513,7 @@
               <div class="field"><label>Email Mode</label>
                 <select id="cfgEmailMode">
                   <option value="LIVE" ${c.EMAIL_MODE === 'LIVE' ? 'selected' : ''}>LIVE (Send real emails)</option>
-                  <option value="DRY_RUN" ${c.EMAIL_MODE === 'DRY_RUN' ? 'selected' : ''}>DRY_RUN (Log only)</option>
+                  <option value="DRY_RUN" ${c.EMAIL_MODE === 'DRY_RUN' ? 'selected' : ''}>DRY_RUN (Don't send)</option>
                 </select>
               </div>
             </div>
@@ -587,32 +584,11 @@
         .uiSaveConfig(u);
     }
 
-    /* ---------------- TAB 4: HISTORY & TESTS ---------------- */
+    /* ---------------- TAB 4: HISTORY ---------------- */
     function renderHistory() {
+      const t = STATE.tests || { rows: [] };
+      const allPass = t.rows.length && t.rows.every(r => r.result.indexOf('PASS') >= 0);
       const html = `
-        <div class="section-head">
-          <h3>🧪 Assignment Test Suite (Tests 1–8)</h3>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="runTests(this)">▶ Run All 8 Tests</button>
-            <button class="btn btn-sm" onclick="clearTests(this)">🧹 Remove 🧪 Test Rows</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Run At</th><th>Test</th><th>Actual Result</th><th>Status</th></tr></thead>
-            <tbody>
-              ${STATE.tests.map(t => `
-                <tr>
-                  <td>${esc(t.runAt)}</td>
-                  <td><b>${esc(t.name)}</b></td>
-                  <td>${esc(t.actual)}</td>
-                  <td><span class="badge ${t.result.indexOf('PASS') >= 0 ? 'badge-green' : 'badge-red'}">${esc(t.result)}</span></td>
-                </tr>
-              `).join('') || '<tr><td colspan="4" class="muted">No test run recorded yet. Click "Run All 8 Tests" above.</td></tr>'}
-            </tbody>
-          </table>
-        </div>
-
         <div class="section-head"><h3>✅ Recent Completions & Missed Cycles</h3></div>
         <div class="table-wrap">
           <table>
@@ -632,23 +608,29 @@
           </table>
         </div>
 
-        <div class="section-head"><h3>📧 Recent Alert & Escalation Emails</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Sent At</th><th>Type</th><th>To</th><th>Subject</th><th>Mode</th></tr></thead>
-            <tbody>
-              ${STATE.emails.map(e => `
-                <tr>
-                  <td>${esc(e.sentAt)}</td>
-                  <td>${esc(e.type)}</td>
-                  <td>${esc(e.to)}</td>
-                  <td>${esc(e.subject)}</td>
-                  <td>${esc(e.mode)}</td>
-                </tr>
-              `).join('') || '<tr><td colspan="5" class="muted">No emails logged yet.</td></tr>'}
-            </tbody>
-          </table>
+        <div class="section-head">
+          <h3>🛡️ System Self-Check (Tests 1–8)</h3>
+          <button class="btn btn-primary btn-sm" onclick="runTests(this)">▶ Run Self-Check</button>
         </div>
+        <p class="muted" style="margin-top:0">Runs the 8 required test scenarios on temporary rows with a simulated clock. No real emails are sent and the temporary rows are deleted automatically, so your sheets keep only real data. The full result is also written to the <b>Test_Results</b> tab of the Google Sheet.</p>
+        ${t.rows.length ? `
+          <p><span class="badge ${allPass ? 'badge-green' : 'badge-red'}">${allPass ? '✅' : '❌'} ${esc(t.summary)}</span>
+             <span class="muted">Last run: ${esc(t.runAt)}</span></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Test</th><th>Expected</th><th>Actual (what the system did)</th><th>Status</th></tr></thead>
+              <tbody>
+                ${t.rows.map(r => `
+                  <tr>
+                    <td><b>${esc(r.name)}</b></td>
+                    <td>${esc(r.expected)}</td>
+                    <td>${esc(r.actual)}</td>
+                    <td><span class="badge ${r.result.indexOf('PASS') >= 0 ? 'badge-green' : 'badge-red'}">${esc(r.result)}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>` : '<div class="empty">Self-check not run yet. Click "Run Self-Check".</div>'}
       `;
       document.getElementById('viewHistory').innerHTML = html;
     }
@@ -656,17 +638,9 @@
     function runTests(btn) {
       setBusy(btn, true, 'Running Tests 1–8…');
       google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
+        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(res.ok, res.msg); render(); })
         .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
         .uiRunTests();
-    }
-
-    function clearTests(btn) {
-      setBusy(btn, true, 'Clearing…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiClearTests();
     }
 
     loadState();

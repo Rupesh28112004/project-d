@@ -9,7 +9,11 @@ A simple Google Sheets + Apps Script UI system for recurring team tasks (Daily, 
 
 ## Files
 - `Code.gs` – Backend logic, triggers, SLA alerts/escalations, test suite (`Tests 1–8`), and UI APIs.
-- `UI.html` – Clean 4-tab Apps Script UI (`My Tasks`, `Manager`, `Tasks & Settings`, `History & Tests`).
+- `UI.html` – Clean 4-tab Apps Script UI (`My Tasks`, `Manager`, `Tasks & Settings`, `History`).
+- `DESIGN.md` – Daily-task completion method, SLA / escalation timing with reasoning, duplicate control, known limits.
+
+## Sheets (5 + How_It_Works guide + Test_Results)
+`How_It_Works` (guide with worked examples) · `Task_Board` (employees) · `Manager_Console` (manager) · `Task_Master` (owner) · `Completion_Log` (history) · `Config` (settings) · `Test_Results` (self-check evidence for reviewers)
 
 ## Setup (2 minutes)
 1. Open the Apps Script project (either **Extensions → Apps Script** inside your Google Sheet, or your standalone project at `script.google.com`).
@@ -25,10 +29,10 @@ A simple Google Sheets + Apps Script UI system for recurring team tasks (Daily, 
 |---|---|
 | `doGet()` | Serves `UI.html` as a standalone Web App |
 | `openAppDialog()` / `openSidebar()` | Opens `UI.html` inside Google Sheets |
-| `setupSystem()` | Builds every sheet, formula, dropdown, trigger and per-employee filter view |
+| `setupSystem()` | Builds the 5 sheets, formulas, dropdowns, triggers and per-employee filter views; deletes old extra tabs and all test rows |
 | `handleEdit(e)` | On-edit trigger for direct Google Sheet edits (`Task_Board`, `Manager_Console`, `Task_Master`) |
 | `runMonitor()` | Runs every 30 min: overdue detection, daily rollover, manager alert, leadership escalation |
-| `runAllTests()` | Runs Tests 1–8 on isolated `🧪` test tasks with a simulated clock → `Test_Results` |
+| `runAllTests()` | Self-check: runs Tests 1–8 on temporary rows with a simulated clock (no real emails), deletes them, and writes scenario / expected / actual / PASS-FAIL for each test to the `Test_Results` tab (also shown in App UI → History) |
 
 ## Example data (e-commerce operations team)
 | ID | Task | Who | How often | Proof |
@@ -40,7 +44,8 @@ A simple Google Sheets + Apps Script UI system for recurring team tasks (Daily, 
 | T05 | Myntra listing quality audit | Amit Verma (Employee C) | Every 7 days | Ticket ID |
 
 ## SLA & Anti-Duplicate Rules
-- **Manager alert**: ≤30 min after due time, **one consolidated email** on the same day.
+- **Manager alert**: ≤30 min after due time, **one consolidated email** on the same day. The employee also gets one reminder if their email is filled in on `Task_Master`.
 - **Manager acknowledgement**: due within **4 h** of the alert (`Manager Action` + `Acknowledged`).
 - **Leadership escalation**: if not acknowledged within **4 h**, or still not done **24 h** after the alert.
+- Reasoning for these timings: see [`DESIGN.md`](DESIGN.md).
 - **No duplicates**: document lock (`LockService`), 1 row per task on `Task_Board`, 1 row per overdue cycle on `Manager_Console`, unique `Ticket ID` enforcement, max 1 manager email + 1 leadership email per cycle.
