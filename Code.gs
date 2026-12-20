@@ -1026,7 +1026,9 @@ function getAppState(token) {
   const people = !P.team ? [] : teamAll
     .filter(e => u.role === 'Admin' || (key_(e.mgr) === key_(u.name) && e.role === 'Doer'))
     .map(e => ({ id: e.id, name: e.name, email: e.email, role: e.role, mgr: e.mgr, active: e.active,
-      hasPin: !!e.pin, perms: e.perms }));
+      hasPin: !!e.pin, pin: e.pin, perms: e.perms }));   // PIN shown only to people who may manage this person
+  let appUrl = '';
+  try { appUrl = ScriptApp.getService().getUrl() || ''; } catch (x) {}
 
   return {
     nowStr: fmt_(now, 'dd-MMM-yyyy HH:mm'),
@@ -1035,6 +1037,7 @@ function getAppState(token) {
       scopeCount: u.scope ? u.scope.size : null },
     employees: assignable.sort(),
     people,
+    appUrl,
     managers: activeTeam.filter(e => e.role !== 'Doer').map(e => e.name).sort(),
     roles: u.role === 'Admin' ? ROLES : ['Doer'],
     permList: PERMS.map(k => ({ key: k, label: PERM_LABELS[k] })),

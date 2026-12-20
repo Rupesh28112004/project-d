@@ -744,7 +744,10 @@
           <td><span class="badge role-${esc(p.role)}">${esc(p.role)}</span></td>
           <td>${permBadges(p)}</td>
           <td>${p.hasPin ? '✔️' : '<span style="color:var(--red)">not set</span>'}</td>
-          <td><button class="btn btn-sm" data-id="${esc(p.id)}" onclick="editPerson(this.dataset.id)">✏️ Edit</button></td>
+          <td style="white-space:nowrap">
+            <button class="btn btn-sm" data-id="${esc(p.id)}" onclick="editPerson(this.dataset.id)">✏️ Edit</button>
+            ${p.hasPin && p.active ? `<button class="btn btn-sm btn-wa" data-id="${esc(p.id)}" onclick="showInvite(this.dataset.id)">📋 Send login</button>` : ''}
+          </td>
         </tr>`;
       const table = list => `
         <div class="table-wrap" style="margin-bottom:0"><table>
@@ -829,6 +832,23 @@
           </div>`;
       }
 
+      let invite = '';
+      const ip = INVITE_FOR && people.filter(x => x.id === INVITE_FOR)[0];
+      if (ip) {
+        const msg = inviteText(ip);
+        invite = `
+          <div class="card" id="inviteBox" style="border:2px solid #128c7e">
+            <h3 style="margin-top:0">📋 Login message for ${esc(ip.name)}</h3>
+            <p class="muted" style="margin-top:0">Copy this and send it on WhatsApp. ${esc(ip.name)} opens the link, types the Emp ID and PIN, and sees only their own tasks.</p>
+            <textarea id="inviteText" rows="7" style="width:100%" readonly>${esc(msg)}</textarea>
+            <div class="action-row">
+              <button class="btn btn-primary" onclick="copyInvite(this)">📋 Copy message</button>
+              <a class="btn btn-wa" target="_blank" href="https://wa.me/?text=${encodeURIComponent(msg)}">📲 Send on WhatsApp</a>
+              <button class="btn" onclick="INVITE_FOR=null;renderTeam()">Close</button>
+            </div>
+          </div>`;
+      }
+
       viewEl('team').innerHTML = `
         <div class="section-head">
           <h3>👥 Team & Permissions</h3>
@@ -836,8 +856,32 @@
         </div>
         <p class="muted" style="margin-top:0">Each person signs in to this app with their email (or Emp ID) and PIN.
           Do <b>not</b> share the Google Sheet with them: the app shows doers only their own tasks and managers only their team's.</p>
+        ${invite}
         ${form}
         ${org}`;
+    }
+
+    let INVITE_FOR = null;
+    function inviteText(p) {
+      const url = STATE.appUrl || location.href;
+      return 'Hi ' + p.name + ', this is your task app:\n' + url + '\n\n' +
+        'Open the link, then sign in with:\nEmp ID: ' + p.id + '\nPIN: ' + (p.pin || '(ask your admin)') + '\n\n' +
+        'You will see your tasks there. Type your update or ticket ID and press "Mark Done".';
+    }
+    function showInvite(id) {
+      INVITE_FOR = id; EDIT_PERSON = null;
+      renderTeam();
+      document.getElementById('inviteBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      copyInvite(null);
+    }
+    function copyInvite(btn) {
+      const ta = document.getElementById('inviteText');
+      if (!ta) return;
+      ta.focus(); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      if (!ok && navigator.clipboard) navigator.clipboard.writeText(ta.value).then(() => showToast(true, 'Message copied – paste it in WhatsApp.'), () => {});
+      showToast(true, ok ? 'Message copied – paste it in WhatsApp.' : 'Select the message and press Ctrl+C to copy it.');
     }
 
     function newPerson(mgr) {
@@ -848,7 +892,7 @@
       document.getElementById('personForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     function editPerson(id) {
-      EDIT_PERSON = id;
+      EDIT_PERSON = id; INVITE_FOR = null;
       renderTeam();
       document.getElementById('personForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
