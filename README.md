@@ -13,7 +13,17 @@ A simple Google Sheets + Apps Script UI system for recurring team tasks (Daily, 
 - `DESIGN.md` – Daily-task completion method, SLA / escalation timing with reasoning, duplicate control, known limits.
 
 ## Sheets (5 + How_It_Works guide + Test_Results)
-`How_It_Works` (guide with worked examples) · `Task_Board` (employees) · `Manager_Console` (manager) · `Task_Master` (owner) · `Completion_Log` (history) · `Config` (settings) · `Test_Results` (self-check evidence for reviewers)
+`How_It_Works` (guide with worked examples) · `Task_Board` (employees) · `Manager_Console` (manager) · `Task_Master` (owner) · `Completion_Log` (history) · `Config` (settings) · `Team` (people, managers, permissions) · `Test_Results` (self-check evidence for reviewers)
+
+## Team, managers & permissions
+Open the App → **👥 Team** (or edit the `Team` tab) to add people. Each person has:
+- **Role** – decides *whose* tasks they see: **Admin** = everyone · **Manager** = own tasks + tasks of everyone who reports to them · **Doer** = own tasks only.
+- **Reports to** – the manager a doer belongs to (e.g. Manager A → doers 1, 2, 3, 4). That manager's email gets the overdue alerts for those doers; people without a manager go to `MANAGER_EMAIL` in Config.
+- **Permissions** (ticks): View tasks · Create tasks · Mark done · Edit / pause tasks · Acknowledge alerts · Manage team · Settings. Picking a role fills sensible defaults; change any tick.
+- **PIN** – people sign in to the Web App with their email (or Emp ID, e.g. `E03`) + PIN. The sheet owner is always Admin and needs no PIN.
+
+Every App action is checked on the server (`need_()` + team scope), so a doer cannot open or complete another person's task even by calling the API directly.
+**Do not share the Google Sheet itself with employees** – a sheet cannot hide rows per person; give them only the Web App link (deployed as *Execute as: Me*, *Who has access: Anyone*).
 
 ## Setup (2 minutes)
 1. Open the Apps Script project (either **Extensions → Apps Script** inside your Google Sheet, or your standalone project at `script.google.com`).

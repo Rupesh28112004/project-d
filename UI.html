@@ -183,6 +183,26 @@
     .section-head h3 { margin: 0; font-size: 14px; }
     .muted { color: var(--muted); font-size: 12px; }
     .empty { text-align: center; padding: 28px; color: var(--muted); background: #fff; border: 1px dashed var(--border); border-radius: var(--radius); }
+
+    /* Sign-in */
+    .login-box { max-width: 380px; margin: 48px auto; background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+    .login-box h2 { margin: 0 0 4px; font-size: 18px; }
+    .login-box input { width: 100%; }
+    .who { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.12); padding: 4px 10px; border-radius: 999px; color: #fff; font-weight: 600; }
+    .role-Admin { background: #f5eef8; color: #6c3483; }
+    .role-Manager { background: #eaf2f8; color: #1f618d; }
+    .role-Doer { background: #f1f5f9; color: #334155; }
+
+    /* Team page */
+    .perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px 12px; margin: 4px 0 12px; }
+    .perm-grid label { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    .perm-grid label.off { color: #94a3b8; cursor: not-allowed; }
+    .org-mgr { border-left: 4px solid #1f618d; }
+    .org-admin { border-left: 4px solid #6c3483; }
+    .org-none { border-left: 4px solid #94a3b8; }
+    .pbadges { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pbadge { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: #ecfdf5; color: #065f46; font-weight: 700; }
+    .inactive td { color: #94a3b8; }
   </style>
 </head>
 <body>
@@ -191,29 +211,45 @@
       <span>🗂️ Allo Innoware · Task Tracker</span>
     </div>
     <div class="clock">
+      <span id="whoText"></span>
       <span id="clockText">Loading…</span>
       <button class="btn btn-ghost btn-sm" id="refreshBtn" onclick="loadState()">↻ Refresh</button>
+      <button class="btn btn-ghost btn-sm" id="logoutBtn" onclick="logout()" style="display:none">Sign out</button>
     </div>
   </div>
 
-  <div class="nav">
-    <button class="nav-tab active" data-tab="tasks" onclick="switchTab('tasks', this)">👷 My Tasks <span class="badge" id="navTaskBadge">0</span></button>
+  <div class="nav" id="nav" style="display:none">
+    <button class="nav-tab active" data-tab="tasks" onclick="switchTab('tasks', this)"><span id="navTaskLabel">👷 My Tasks</span> <span class="badge" id="navTaskBadge">0</span></button>
     <button class="nav-tab" data-tab="manager" onclick="switchTab('manager', this)">👩‍💼 Manager <span class="badge" id="navAlertBadge">0</span></button>
     <button class="nav-tab" data-tab="admin" onclick="switchTab('admin', this)">🧑‍💼 Tasks & Settings</button>
+    <button class="nav-tab" data-tab="team" onclick="switchTab('team', this)">👥 Team</button>
     <button class="nav-tab" data-tab="history" onclick="switchTab('history', this)">📜 History</button>
   </div>
 
   <div class="wrap">
     <div id="toast" class="toast"></div>
+    <div id="viewLogin" style="display:none">
+      <div class="login-box">
+        <h2>🔐 Sign in</h2>
+        <p class="muted" style="margin-top:0">Use the email (or Emp ID like E03) and PIN your admin gave you.</p>
+        <div class="field"><label>Email or Emp ID</label><input type="text" id="loginId" autocomplete="username"></div>
+        <div class="field"><label>PIN</label><input type="password" id="loginPin" inputmode="numeric" autocomplete="current-password"
+          onkeydown="if(event.key==='Enter')login(document.getElementById('loginBtn'))"></div>
+        <button class="btn btn-primary" id="loginBtn" onclick="login(this)" style="width:100%;justify-content:center">Sign in</button>
+      </div>
+    </div>
     <div id="viewTasks"></div>
     <div id="viewManager" style="display:none"></div>
     <div id="viewAdmin" style="display:none"></div>
+    <div id="viewTeam" style="display:none"></div>
     <div id="viewHistory" style="display:none"></div>
   </div>
 
   <script>
     let STATE = null;
+    let TOKEN = localStorage.getItem('allo_token') || '';
     let ACTIVE_TAB = 'tasks';
+    let EDIT_PERSON = null;   // Team page: id of the person being edited ('' = new)
     let EMP_FILTER = localStorage.getItem('allo_emp_filter') || 'ALL';
     let SHOW_RESOLVED_ALERTS = false;
 
@@ -235,14 +271,45 @@
       else { btn.disabled = false; if (btn.dataset.orig) btn.textContent = btn.dataset.orig; }
     }
 
+    const TABS = ['tasks', 'manager', 'admin', 'team', 'history'];
+    const viewEl = t => document.getElementById('view' + t.charAt(0).toUpperCase() + t.slice(1));
+
+    // Which tabs this person may open
+    function allowedTabs() {
+      const p = STATE.me.perms, r = STATE.me.role;
+      return {
+        tasks: p.view,
+        manager: p.view && (p.ack || r !== 'Doer'),
+        admin: p.create || p.edit || p.settings,
+        team: p.team,
+        history: p.view
+      };
+    }
+
     function switchTab(tab, btn) {
       ACTIVE_TAB = tab;
-      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-      ['tasks', 'manager', 'admin', 'history'].forEach(t => {
-        document.getElementById('view' + t.charAt(0).toUpperCase() + t.slice(1)).style.display = (t === tab) ? 'block' : 'none';
-      });
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      TABS.forEach(t => { viewEl(t).style.display = (t === tab) ? 'block' : 'none'; });
       render();
+    }
+
+    // Every server call sends the sign-in token first
+    function call(fn, args, btn, busyLabel, onOk) {
+      if (btn) setBusy(btn, true, busyLabel);
+      const r = google.script.run
+        .withSuccessHandler(res => {
+          if (btn) setBusy(btn, false);
+          if (res && res.state) STATE = res.state;
+          if (res && res.msg) showToast(res.ok, res.msg);
+          if (onOk && res && res.ok) onOk(res);
+          if (res && res.state) render();   // on a refused save keep the form as typed
+        })
+        .withFailureHandler(err => {
+          if (btn) setBusy(btn, false);
+          showToast(false, err.message || 'Error');
+          if (/sign in/i.test(err.message || '')) { STATE = { needLogin: true }; render(); }
+        });
+      r[fn].apply(r, [TOKEN].concat(args || []));
     }
 
     function loadState() {
@@ -251,12 +318,61 @@
       google.script.run
         .withSuccessHandler(st => { setBusy(btn, false); STATE = st; render(); })
         .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message || 'Failed to load data'); })
-        .getAppState();
+        .getAppState(TOKEN);
+    }
+
+    function login(btn) {
+      const id = document.getElementById('loginId').value, pin = document.getElementById('loginPin').value;
+      setBusy(btn, true, 'Signing in…');
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusy(btn, false);
+          showToast(res.ok, res.msg);
+          if (!res.ok) return;
+          TOKEN = res.token; localStorage.setItem('allo_token', TOKEN);
+          document.getElementById('loginPin').value = '';
+          STATE = res.state; ACTIVE_TAB = 'tasks'; render();
+        })
+        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
+        .uiLogin(id, pin);
+    }
+
+    function logout() {
+      const t = TOKEN;
+      TOKEN = ''; localStorage.removeItem('allo_token'); localStorage.removeItem('allo_emp_filter');
+      EMP_FILTER = 'ALL'; STATE = { needLogin: true }; showToast(true, 'Signed out.'); render();
+      if (t) google.script.run.uiLogout(t);
     }
 
     function render() {
       if (!STATE) return;
+      const loginMode = !!STATE.needLogin;
+      document.getElementById('viewLogin').style.display = loginMode ? 'block' : 'none';
+      document.getElementById('nav').style.display = loginMode ? 'none' : 'flex';
+      if (loginMode) {
+        TABS.forEach(t => { viewEl(t).style.display = 'none'; viewEl(t).innerHTML = ''; });
+        document.getElementById('whoText').innerHTML = '';
+        document.getElementById('clockText').textContent = '';
+        document.getElementById('logoutBtn').style.display = 'none';
+        return;
+      }
+      const me = STATE.me;
+      document.getElementById('whoText').innerHTML = `<span class="who">👤 ${esc(me.name)} · ${esc(me.role)}</span>`;
+      document.getElementById('logoutBtn').style.display = me.via === 'pin' ? '' : 'none';
       document.getElementById('clockText').textContent = 'As of ' + STATE.nowStr;
+      const ok = allowedTabs();
+      document.querySelectorAll('.nav-tab').forEach(b => { b.style.display = ok[b.dataset.tab] ? '' : 'none'; });
+      document.getElementById('navTaskLabel').textContent =
+        me.role === 'Doer' ? '👷 My Tasks' : (me.role === 'Manager' ? '👷 My Team\'s Tasks' : '👷 All Tasks');
+      if (!ok[ACTIVE_TAB]) {
+        ACTIVE_TAB = TABS.filter(t => ok[t])[0] || 'tasks';
+        document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === ACTIVE_TAB));
+      }
+      TABS.forEach(t => { viewEl(t).style.display = (t === ACTIVE_TAB) ? 'block' : 'none'; });
+      if (!me.perms.view && ACTIVE_TAB === 'tasks') {
+        viewEl('tasks').innerHTML = '<div class="empty">Your account cannot view tasks. Ask your admin to tick “View tasks” for you.</div>';
+        return;
+      }
       const realBoard = STATE.board;
       const urgentCount = realBoard.filter(x => x.statusKind === 'overdue' || x.statusKind === 'today').length;
       const openAlerts = STATE.alerts.filter(x => x.needsAction).length;
@@ -270,6 +386,7 @@
       if (ACTIVE_TAB === 'tasks') renderTasks();
       else if (ACTIVE_TAB === 'manager') renderManager();
       else if (ACTIVE_TAB === 'admin') renderAdmin();
+      else if (ACTIVE_TAB === 'team') renderTeam();
       else renderHistory();
     }
 
@@ -283,12 +400,14 @@
       const today = list.filter(x => x.statusKind === 'today').length;
       const open = list.filter(x => x.statusKind === 'open').length;
 
-      let html = `
+      const canDone = STATE.me.perms.complete;
+      let html = emps.length < 2 ? '' : `
         <div class="chips">
           <span class="muted">Filter by employee:</span>
           <button class="chip ${EMP_FILTER === 'ALL' ? 'active' : ''}" onclick="setEmp('ALL')">All (${STATE.board.length})</button>
           ${emps.map(e => `<button class="chip ${EMP_FILTER === e ? 'active' : ''}" data-emp="${esc(e)}" onclick="setEmp(this.dataset.emp)">${esc(e)}</button>`).join('')}
-        </div>
+        </div>`;
+      html += `
         <div class="kpis">
           <div class="kpi"><div class="kpi-label">Overdue</div><div class="kpi-val" style="color:var(--red)">${overdue}</div></div>
           <div class="kpi"><div class="kpi-label">Due Today</div><div class="kpi-val" style="color:var(--amber)">${today}</div></div>
@@ -319,14 +438,14 @@
                 <span class="badge ${badgeCls}">${icon} ${esc(t.statusText)}</span>
               </div>
               ${t.msg ? `<div class="muted" style="margin-top:6px">${esc(t.msg)}</div>` : ''}
-              <div class="action-row">
+              ${!canDone ? '' : `<div class="action-row">
                 ${isDaily
                   ? `<textarea class="grow" rows="2" id="in_${cid}" placeholder="Type today's WhatsApp ops update here (min 15 chars)…"></textarea>
                      <button class="btn btn-wa" onclick="openWhatsApp('${cid}', '${esc(t.dueDateStr)}')">📲 Post to WhatsApp</button>`
                   : `<input type="text" class="grow" id="in_${cid}" placeholder="Enter Portal Ticket ID (e.g. AMZ-CASE-1234)">`
                 }
                 <button class="btn btn-green" onclick="completeTask('${cid}', this)">✅ Mark Done</button>
-              </div>
+              </div>`}
             </div>
           `;
         }).join('');
@@ -353,16 +472,7 @@
     function completeTask(cycleId, btn) {
       const inp = document.getElementById('in_' + cycleId);
       const proof = inp ? inp.value.trim() : '';
-      setBusy(btn, true, 'Saving…');
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusy(btn, false);
-          if (res.state) STATE = res.state;
-          showToast(res.ok, res.msg);
-          render();
-        })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message || 'Error saving completion'); })
-        .uiCompleteTask(cycleId, proof, EMP_FILTER === 'ALL' ? '' : EMP_FILTER);
+      call('uiCompleteTask', [cycleId, proof], btn, 'Saving…');
     }
 
     /* ---------------- TAB 2: MANAGER VIEW ---------------- */
@@ -387,7 +497,7 @@
           <h3>🔔 Alerts & Escalations (${alerts.length})</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <label class="muted" style="cursor:pointer"><input type="checkbox" ${SHOW_RESOLVED_ALERTS ? 'checked' : ''} onchange="SHOW_RESOLVED_ALERTS=this.checked;renderManager()"> Show resolved</label>
-            <button class="btn btn-primary btn-sm" onclick="runMonitorNow(this)">⚡ Run Monitor Check Now</button>
+            ${STATE.me.perms.settings ? '<button class="btn btn-primary btn-sm" onclick="runMonitorNow(this)">⚡ Run Monitor Check Now</button>' : ''}
           </div>
         </div>
       `;
@@ -417,7 +527,7 @@
                 </div>
                 <span class="badge ${isEsc ? 'badge-red' : (a.needsAction ? 'badge-amber' : 'badge-green')}">${esc(a.status)}</span>
               </div>
-              ${a.needsAction ? `
+              ${a.needsAction && STATE.me.perms.ack ? `
                 <div class="action-row">
                   <select id="act_${cid}">${opts}</select>
                   <input type="text" class="grow" id="rem_${cid}" value="${esc(a.remark)}" placeholder="Optional manager remark (e.g. Followed up, ETA 4 PM)">
@@ -458,37 +568,25 @@
     function ackAlert(cycleId, btn) {
       const action = (document.getElementById('act_' + cycleId) || {}).value || '';
       const remark = (document.getElementById('rem_' + cycleId) || {}).value || '';
-      setBusy(btn, true, 'Saving…');
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusy(btn, false);
-          if (res.state) STATE = res.state;
-          showToast(res.ok, res.msg);
-          render();
-        })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiAcknowledge(cycleId, action, remark);
+      call('uiAcknowledge', [cycleId, action, remark], btn, 'Saving…');
     }
 
     function runMonitorNow(btn) {
-      setBusy(btn, true, 'Checking…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(true, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiRunMonitor();
+      call('uiRunMonitor', [], btn, 'Checking…');
     }
 
     /* ---------------- TAB 3: ADMIN / TASKS & SETTINGS ---------------- */
     function renderAdmin() {
-      const c = STATE.config;
+      const c = STATE.config, P = STATE.me.perms;
       const tasks = STATE.master;
       const html = `
         <div class="grid-2">
-          <div class="card">
+          ${!P.create ? '' : `<div class="card">
             <h3 style="margin-top:0">➕ Add Recurring Task</h3>
             <div class="field"><label>Task Name</label><input type="text" id="newTaskName" placeholder="e.g. Weekly Inventory Audit"></div>
-            <div class="field"><label>Assigned To (Employee Name)</label><input type="text" id="newTaskEmp" placeholder="e.g. Ravi Sharma (Employee A)" list="empList">
-              <datalist id="empList">${STATE.employees.map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+            <div class="field"><label>Assigned To</label>
+              <select id="newTaskEmp">${STATE.employees.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('')}</select>
+              ${STATE.employees.length ? '' : '<span class="muted">Add people on the 👥 Team page first.</span>'}
             </div>
             <div class="grid-2">
               <div class="field"><label>Frequency</label>
@@ -497,9 +595,9 @@
               <div class="field"><label>Due Time (HH:mm)</label><input type="text" id="newTaskTime" value="18:00" placeholder="18:00"></div>
             </div>
             <button class="btn btn-primary" onclick="addTask(this)">➕ Add Task</button>
-          </div>
+          </div>`}
 
-          <div class="card">
+          ${!P.settings ? '' : `<div class="card">
             <h3 style="margin-top:0">⚙️ SLA & Email Settings</h3>
             <div class="grid-2">
               <div class="field"><label>Manager Name</label><input type="text" id="cfgMgrName" value="${esc(c.MANAGER_NAME)}"></div>
@@ -518,13 +616,13 @@
               </div>
             </div>
             <button class="btn btn-primary" onclick="saveCfg(this)">💾 Save Settings</button>
-          </div>
+          </div>`}
         </div>
 
         <div class="section-head"><h3>📋 Configured Recurring Tasks (${tasks.length})</h3></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>ID</th><th>Task</th><th>Employee</th><th>Frequency</th><th>Due Time</th><th>Proof</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>ID</th><th>Task</th><th>Employee</th><th>Frequency</th><th>Due Time</th><th>Proof</th><th>Status</th>${P.edit ? '<th>Action</th>' : ''}</tr></thead>
             <tbody>
               ${tasks.map(t => `
                 <tr>
@@ -535,7 +633,7 @@
                   <td>${esc(t.dueTime)}</td>
                   <td>${esc(t.proof)}</td>
                   <td><span class="badge ${t.active === 'Yes' ? 'badge-green' : ''}">${esc(t.active)}</span></td>
-                  <td><button class="btn btn-sm" onclick="toggleTask('${esc(t.id)}','${t.active === 'Yes' ? 'No' : 'Yes'}',this)">${t.active === 'Yes' ? 'Pause' : 'Resume'}</button></td>
+                  ${P.edit ? `<td><button class="btn btn-sm" onclick="toggleTask('${esc(t.id)}','${t.active === 'Yes' ? 'No' : 'Yes'}',this)">${t.active === 'Yes' ? 'Pause' : 'Resume'}</button></td>` : ''}
                 </tr>
               `).join('')}
             </tbody>
@@ -552,19 +650,11 @@
         freq: document.getElementById('newTaskFreq').value,
         dueTime: document.getElementById('newTaskTime').value
       };
-      setBusy(btn, true, 'Adding…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiAddTask(payload);
+      call('uiAddTask', [payload], btn, 'Adding…');
     }
 
     function toggleTask(taskId, val, btn) {
-      setBusy(btn, true, '…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiToggleTaskActive(taskId, val);
+      call('uiToggleTaskActive', [taskId, val], btn, '…');
     }
 
     function saveCfg(btn) {
@@ -577,11 +667,7 @@
         WORKING_DAYS: document.getElementById('cfgWorkDays').value,
         EMAIL_MODE: document.getElementById('cfgEmailMode').value
       };
-      setBusy(btn, true, 'Saving…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); if (res.state) STATE = res.state; showToast(res.ok, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiSaveConfig(u);
+      call('uiSaveConfig', [u], btn, 'Saving…');
     }
 
     /* ---------------- TAB 4: HISTORY ---------------- */
@@ -608,7 +694,7 @@
           </table>
         </div>
 
-        <div class="section-head">
+        ${!STATE.me.perms.settings ? '' : `<div class="section-head">
           <h3>🛡️ System Self-Check (Tests 1–8)</h3>
           <button class="btn btn-primary btn-sm" onclick="runTests(this)">▶ Run Self-Check</button>
         </div>
@@ -630,18 +716,162 @@
                 `).join('')}
               </tbody>
             </table>
-          </div>` : '<div class="empty">Self-check not run yet. Click "Run Self-Check".</div>'}
+          </div>` : '<div class="empty">Self-check not run yet. Click "Run Self-Check".</div>'}`}
       `;
       document.getElementById('viewHistory').innerHTML = html;
     }
 
     function runTests(btn) {
-      setBusy(btn, true, 'Running Tests 1–8…');
-      google.script.run
-        .withSuccessHandler(res => { setBusy(btn, false); STATE = res.state; showToast(res.ok, res.msg); render(); })
-        .withFailureHandler(err => { setBusy(btn, false); showToast(false, err.message); })
-        .uiRunTests();
+      call('uiRunTests', [], btn, 'Running Tests 1–8…');
     }
+
+    /* ---------------- TAB: TEAM (people, managers, permissions) ---------------- */
+    function renderTeam() {
+      const me = STATE.me, people = STATE.people || [];
+      const isAdmin = me.role === 'Admin';
+      let editing = null;
+      if (EDIT_PERSON !== null) {
+        editing = people.filter(x => x.id === EDIT_PERSON)[0] ||
+          { id: '', name: '', email: '', role: 'Doer', mgr: isAdmin ? '' : me.name, active: true, hasPin: false,
+            perms: Object.assign({}, STATE.roleDefaults.Doer) };
+      }
+      const permBadges = p => `<div class="pbadges">${STATE.permList.filter(x => p.perms[x.key]).map(x => `<span class="pbadge">${esc(x.label)}</span>`).join('')}</div>`;
+      const row = p => `
+        <tr class="${p.active ? '' : 'inactive'}">
+          <td>${esc(p.id)}</td>
+          <td><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="badge">inactive</span>'}</td>
+          <td>${esc(p.email || '–')}</td>
+          <td><span class="badge role-${esc(p.role)}">${esc(p.role)}</span></td>
+          <td>${permBadges(p)}</td>
+          <td>${p.hasPin ? '✔️' : '<span style="color:var(--red)">not set</span>'}</td>
+          <td><button class="btn btn-sm" data-id="${esc(p.id)}" onclick="editPerson(this.dataset.id)">✏️ Edit</button></td>
+        </tr>`;
+      const table = list => `
+        <div class="table-wrap" style="margin-bottom:0"><table>
+          <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Permissions</th><th>PIN</th><th></th></tr></thead>
+          <tbody>${list.map(row).join('') || '<tr><td colspan="7" class="muted">Nobody here yet.</td></tr>'}</tbody>
+        </table></div>`;
+
+      // Org chart: admins, then each manager with the doers who report to them, then people with no manager
+      let org = '';
+      if (isAdmin) {
+        const k = s => String(s || '').trim().toLowerCase();
+        const admins = people.filter(p => p.role === 'Admin');
+        const mgrs = people.filter(p => p.role === 'Manager');
+        const placed = new Set();
+        admins.forEach(a => placed.add(a.id));
+        mgrs.forEach(m => placed.add(m.id));
+        if (admins.length) {
+          org += `<div class="card org-admin"><div class="task-title">🛡️ Admins (${admins.length})</div>
+            <div class="muted" style="margin-bottom:8px">See and manage everything.</div>${table(admins)}</div>`;
+        }
+        mgrs.forEach(m => {
+          const ds = people.filter(p => p.role !== 'Admin' && p.role !== 'Manager' && k(p.mgr) === k(m.name));
+          const subMgrs = people.filter(p => p.role === 'Manager' && k(p.mgr) === k(m.name));
+          ds.forEach(d => placed.add(d.id));
+          org += `
+            <div class="card org-mgr">
+              <div class="card-top">
+                <div>
+                  <div class="task-title">👩‍💼 ${esc(m.name)} <span class="badge role-Manager">Manager</span>${m.active ? '' : ' <span class="badge">inactive</span>'}</div>
+                  <div class="meta">
+                    <span>${esc(m.id)}</span>
+                    <span>${esc(m.email || 'no email – alerts go to the Settings manager email')}</span>
+                    <span>${ds.length} doer(s)</span>
+                    ${m.mgr ? `<span>reports to ${esc(m.mgr)}</span>` : ''}
+                    ${subMgrs.length ? `<span>managers under: ${subMgrs.map(x => esc(x.name)).join(', ')}</span>` : ''}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <button class="btn btn-sm" data-id="${esc(m.id)}" onclick="editPerson(this.dataset.id)">✏️ Edit manager</button>
+                  <button class="btn btn-sm btn-primary" data-mgr="${esc(m.name)}" onclick="newPerson(this.dataset.mgr)">➕ Add doer</button>
+                </div>
+              </div>
+              <div style="margin-top:8px">${table(ds)}</div>
+            </div>`;
+        });
+        const rest = people.filter(p => !placed.has(p.id));
+        org += `<div class="card org-none"><div class="task-title">🙋 Not under a manager (${rest.length})</div>
+          <div class="muted" style="margin-bottom:8px">Their overdue alerts go to the manager email in Settings. Click Edit and choose “Reports to”.</div>${table(rest)}</div>`;
+      } else {
+        org = `<div class="card org-mgr"><div class="task-title">👩‍💼 My doers (${people.length})</div><div style="margin-top:8px">${table(people)}</div></div>`;
+      }
+
+      let form = '';
+      if (editing) {
+        const roleOpts = STATE.roles.map(r => `<option ${editing.role === r ? 'selected' : ''}>${r}</option>`).join('');
+        const mgrNames = isAdmin ? STATE.managers : [me.name];
+        const mgrOpts = (isAdmin ? ['<option value="">— none —</option>'] : []).concat(mgrNames.filter(n => n !== editing.name)
+          .map(n => `<option value="${esc(n)}" ${editing.mgr === n ? 'selected' : ''}>${esc(n)}</option>`)).join('');
+        const perms = STATE.permList.map(x => {
+          const locked = !isAdmin && (!me.perms[x.key] || x.key === 'team' || x.key === 'settings');
+          return `<label class="${locked ? 'off' : ''}"><input type="checkbox" class="permBox" data-k="${x.key}" ${editing.perms[x.key] && !locked ? 'checked' : ''} ${locked ? 'disabled' : ''}> ${esc(x.label)}</label>`;
+        }).join('');
+        form = `
+          <div class="card" id="personForm" style="border:2px solid var(--primary)">
+            <h3 style="margin-top:0">${editing.id ? '✏️ Edit ' + esc(editing.name) + ' (' + esc(editing.id) + ')' : '➕ Add a person'}</h3>
+            <div class="grid-2">
+              <div class="field"><label>Name *</label><input type="text" id="pName" value="${esc(editing.name)}" placeholder="e.g. Ravi Sharma"></div>
+              <div class="field"><label>Email (for alerts &amp; sign-in)</label><input type="text" id="pEmail" value="${esc(editing.email)}" placeholder="ravi@company.com"></div>
+              <div class="field"><label>Role</label><select id="pRole" onchange="roleDefaults(this.value)" ${isAdmin ? '' : 'disabled'}>${roleOpts}</select></div>
+              <div class="field"><label>Reports to (Manager)</label><select id="pMgr" ${isAdmin ? '' : 'disabled'}>${mgrOpts}</select></div>
+              <div class="field"><label>${editing.id ? 'New PIN (leave empty to keep the old one)' : 'PIN * (4–6 digits)'}</label>
+                <input type="text" id="pPin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${editing.id && editing.hasPin ? '••••' : 'e.g. 4821'}"></div>
+              <div class="field"><label>Status</label><label style="font-weight:400"><input type="checkbox" id="pActive" ${editing.active ? 'checked' : ''}> Active (can sign in, can get tasks)</label></div>
+            </div>
+            <div class="muted" style="font-weight:600">Permissions</div>
+            <div class="perm-grid">${perms}</div>
+            <div class="muted" style="margin:-4px 0 10px">Role decides <b>whose</b> tasks they see (Admin = everyone · Manager = own + their doers · Doer = own). The ticks decide <b>what</b> they can do.</div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" data-id="${esc(editing.id)}" onclick="savePerson(this.dataset.id, this)">💾 Save</button>
+              <button class="btn" onclick="EDIT_PERSON=null;renderTeam()">Cancel</button>
+            </div>
+          </div>`;
+      }
+
+      viewEl('team').innerHTML = `
+        <div class="section-head">
+          <h3>👥 Team & Permissions</h3>
+          <button class="btn btn-primary btn-sm" onclick="newPerson('')">➕ ${isAdmin ? 'Add person' : 'Add doer'}</button>
+        </div>
+        <p class="muted" style="margin-top:0">Each person signs in to this app with their email (or Emp ID) and PIN.
+          Do <b>not</b> share the Google Sheet with them: the app shows doers only their own tasks and managers only their team's.</p>
+        ${form}
+        ${org}`;
+    }
+
+    function newPerson(mgr) {
+      EDIT_PERSON = '';
+      renderTeam();
+      const s = document.getElementById('pMgr');
+      if (mgr && s) s.value = mgr;
+      document.getElementById('personForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function editPerson(id) {
+      EDIT_PERSON = id;
+      renderTeam();
+      document.getElementById('personForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function roleDefaults(role) {
+      const d = STATE.roleDefaults[role] || {};
+      document.querySelectorAll('.permBox').forEach(b => { if (!b.disabled) b.checked = !!d[b.dataset.k]; });
+    }
+    function savePerson(id, btn) {
+      const perms = {};
+      document.querySelectorAll('.permBox').forEach(b => { perms[b.dataset.k] = b.checked && !b.disabled; });
+      const e = {
+        id: id || '',
+        name: document.getElementById('pName').value,
+        email: document.getElementById('pEmail').value,
+        role: document.getElementById('pRole').value,
+        mgr: document.getElementById('pMgr').value,
+        pin: document.getElementById('pPin').value,
+        active: document.getElementById('pActive').checked,
+        perms
+      };
+      call('uiSaveEmployee', [e], btn, 'Saving…', () => { EDIT_PERSON = null; });
+    }
+
 
     loadState();
   </script>

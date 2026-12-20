@@ -11,14 +11,16 @@
  *   runAllTests()   – self-check of Tests 1–8: uses temporary rows, sends no real email, deletes them
  *                     afterwards and keeps only the pass/fail summary (shown in the App UI)
  *
- * Sheets (only 5): Task_Board · Manager_Console · Task_Master · Completion_Log · Config
+ * Sheets: Task_Board · Manager_Console · Task_Master · Completion_Log · Config · Team
+ * Team    – employees, role (Admin / Manager / Doer), who reports to which manager, PIN and permissions.
+ *           The App shows each person only the tasks they may see (Doer = own, Manager = own + their doers).
  *****************************************************************************************/
 
 const SS_ID = '1idZYdV8ZhTXgH2XupbF1gMb7IBwV6EswLZI7d-fVLdg';
 
 const SH = {
   BOARD: 'Task_Board', CONSOLE: 'Manager_Console', MASTER: 'Task_Master', LOG: 'Completion_Log', CONFIG: 'Config',
-  TESTS: 'Test_Results', GUIDE: 'How_It_Works'
+  TESTS: 'Test_Results', GUIDE: 'How_It_Works', TEAM: 'Team'
 };
 // Tabs from the older version – deleted by setupSystem()
 const OLD_TABS = ['Start Here', 'Manager_Dashboard', 'Email_Log', 'Run_Log'];
@@ -384,6 +386,13 @@ function handleEdit(e) {
     try { onMasterEdit_(e.range.getRow(), e.range.getNumRows()); } finally { lk.releaseLock(); }
     return;
   }
+  if (name === SH.TEAM) {
+    const lk = LockService.getDocumentLock();
+    if (!lk.tryLock(20000)) return;
+    try { onTeamEdit_(e.range.getRow(), e.range.getNumRows(), e.range.getNumColumns() === 1 ? e.range.getColumn() : 0); }
+    finally { lk.releaseLock(); }
+    return;
+  }
   if (name !== SH.BOARD && name !== SH.CONSOLE) return;
   const col = e.range.getColumn(), r0 = e.range.getRow(), nr = e.range.getNumRows();
   const watch = name === SH.BOARD ? [B.DONE] : [C.ACK, C.ACTION];
@@ -499,17 +508,31 @@ function runMonitor_(opts) {
       });
 
       if (toAlert.length) {
-        sendMail_('MANAGER_ALERT', String(cfg_().MANAGER_EMAIL || '').trim(),
-          '⚠️ Pending recurring tasks – ' + toAlert.length + ' item(s) not completed on time',
-          managerHtml_(toAlert, now, ackSla, resSla), toAlert.map(x => x.r[0]));
+        // Each item goes to the manager the employee reports to on the Team tab;
+        // people without a manager there go to MANAGER_EMAIL from Config (one email per manager per run)
+        TEAM_CACHE_ = null;
+        const team = team_(), defMgr = String(cfg_().MANAGER_EMAIL || '').trim();
+        const mgrOf = emp => {
+          const p = findByName_(team, emp), m = p && p.mgr ? findByName_(team, p.mgr) : null;
+          return m && m.active && m.email ? m.email : defMgr;
+        };
+        const byMgr = {};
+        toAlert.forEach(x => { const k = mgrOf(x.r[C.EMP - 1]); (byMgr[k] = byMgr[k] || []).push(x); });
+        Object.keys(byMgr).forEach(to => {
+          const items = byMgr[to];
+          sendMail_('MANAGER_ALERT', to, '⚠️ Pending recurring tasks – ' + items.length + ' item(s) not completed on time',
+            managerHtml_(items, now, ackSla, resSla), items.map(x => x.r[0]));
+          stats.mgrEmails++;
+        });
         toAlert.forEach(x => { x.r[C.ALERTED - 1] = now; csh.getRange(x.row, C.ALERTED).setValue(now); });
-        stats.mgrEmails++;
         // Same-day reminder to each employee who has an email in Task_Master (one email per person per run;
         // it goes out together with the manager alert, so it is also sent only once per cycle)
         const byEmp = {};
         toAlert.forEach(x => {
           const t = tasks[String(x.r[C.TASKID - 1])];
-          if (t && t.email && x.r[C.OUTCOME - 1] !== 'Missed') (byEmp[t.email] = byEmp[t.email] || []).push(x);
+          const p = t ? findByName_(team, t.emp) : null;
+          const em = t ? (t.email || (p && p.active ? p.email : '')) : '';
+          if (em && x.r[C.OUTCOME - 1] !== 'Missed') (byEmp[em] = byEmp[em] || []).push(x);
         });
         Object.keys(byEmp).forEach(em => {
           sendMail_('EMPLOYEE_REMINDER', em, 'Reminder – ' + byEmp[em].length + ' recurring task(s) overdue',
@@ -599,17 +622,299 @@ function leaderHtml_(items, now) {
     '<p style="color:#888;font-size:12px">Automated escalation – sent once per task cycle.</p></div>';
 }
 
+/* ================================ TEAM, ROLES & PERMISSIONS ================================ */
+// Team sheet: one row per person. Role decides WHOSE tasks a person sees:
+//   Admin   – everyone's tasks
+//   Manager – own tasks + tasks of every person whose "Reports to" is this manager
+//   Doer    – own tasks only
+// The permission checkboxes decide WHAT they may do with those tasks.
+// Sign-in: the sheet owner is always Admin (no PIN). Everyone else signs in to the App with
+// email / Emp ID + PIN, so employees never need access to the Google Sheet itself.
+const TM = { ID: 1, NAME: 2, EMAIL: 3, ROLE: 4, MGR: 5, PIN: 6, ACTIVE: 7,
+  P_VIEW: 8, P_CREATE: 9, P_COMPLETE: 10, P_EDIT: 11, P_ACK: 12, P_TEAM: 13, P_SETTINGS: 14, ADDED: 15 };
+const TM_HEAD = ['Emp ID (auto)', '✍️ Name', '✍️ Email', '✍️ Role', '✍️ Reports to (Manager)', '✍️ PIN (4–6 digits)',
+  '✅ Active', '👁 View tasks', '➕ Create tasks', '✔️ Mark done', '✏️ Edit / pause tasks', '☑️ Acknowledge alerts',
+  '👥 Manage team', '⚙️ Settings', 'Added at'];
+const ROLES = ['Admin', 'Manager', 'Doer'];
+const PERMS = ['view', 'create', 'complete', 'edit', 'ack', 'team', 'settings'];
+const PERM_LABELS = { view: 'View tasks', create: 'Create tasks', complete: 'Mark tasks done', edit: 'Edit / pause tasks',
+  ack: 'Acknowledge alerts', team: 'Manage team', settings: 'Settings & self-check' };
+const ROLE_DEFAULTS = {
+  Admin:   { view: true, create: true, complete: true, edit: true, ack: true, team: true, settings: true },
+  Manager: { view: true, create: true, complete: true, edit: true, ack: true, team: false, settings: false },
+  Doer:    { view: true, create: false, complete: true, edit: false, ack: false, team: false, settings: false }
+};
+const SESSION_SEC = 6 * 3600;   // App sign-in lasts 6 hours (CacheService maximum)
+let TEAM_CACHE_ = null;
+
+function key_(s) { return String(s == null ? '' : s).trim().toLowerCase(); }
+function normRole_(s) { const k = key_(s); return ROLES.filter(r => r.toLowerCase() === k)[0] || 'Doer'; }
+function ownerEmail_() { try { return Session.getEffectiveUser().getEmail() || ''; } catch (e) { return ''; } }
+
+function team_() {
+  if (TEAM_CACHE_) return TEAM_CACHE_;
+  const sh = sh_(SH.TEAM), out = [];
+  if (sh) {
+    const n = lastRowByCol_(sh, TM.NAME);
+    if (n >= 2) sh.getRange(2, 1, n - 1, TM_HEAD.length).getValues().forEach((r, i) => {
+      const name = String(r[TM.NAME - 1]).trim(); if (!name) return;
+      const perms = {};
+      PERMS.forEach((p, j) => { perms[p] = r[TM.P_VIEW - 1 + j] === true; });
+      out.push({ row: i + 2, id: String(r[TM.ID - 1]).trim(), name, email: String(r[TM.EMAIL - 1]).trim(),
+        role: normRole_(r[TM.ROLE - 1]), mgr: String(r[TM.MGR - 1]).trim(), pin: String(r[TM.PIN - 1]).trim(),
+        active: r[TM.ACTIVE - 1] !== false && key_(r[TM.ACTIVE - 1]) !== 'no', perms });
+    });
+  }
+  return (TEAM_CACHE_ = out);
+}
+function findByName_(team, name) { const k = key_(name); return team.filter(e => key_(e.name) === k)[0] || null; }
+
+// Names (lower-case) of everyone whose tasks this person may see; null = everyone (Admin)
+function scopeOf_(p, team) {
+  if (p.role === 'Admin') return null;
+  const s = new Set([key_(p.name)]);
+  if (p.role === 'Manager') team.forEach(e => { if (key_(e.mgr) === key_(p.name)) s.add(key_(e.name)); });
+  return s;
+}
+function userOf_(p, team, via) {
+  return { id: p.id, name: p.name, email: p.email, role: p.role, mgr: p.mgr, via,
+    perms: Object.assign({}, p.perms), scope: scopeOf_(p, team) };
+}
+function canSee_(u, emp) { return !u.scope || u.scope.has(key_(emp)); }
+
+// Who is using the App right now? null = must sign in.
+function me_(token) {
+  const team = team_(), active = team.filter(e => e.active);
+  const au = key_(actorEmail_()), owner = key_(ownerEmail_());
+  // 1) The sheet owner (and anyone running the popup/sidebar inside the Sheet, who can see every tab anyway)
+  if (au && owner && au === owner) {
+    const p = active.filter(e => key_(e.email) === owner)[0];
+    const all = {}; PERMS.forEach(k => { all[k] = true; });
+    return { id: p ? p.id : 'OWNER', name: p ? p.name : 'Owner', email: au, role: 'Admin', mgr: '', via: 'owner',
+      perms: all, scope: null };
+  }
+  // 2) Google sign-in email that matches a Team row (works on Google Workspace domains)
+  if (au) { const p = active.filter(e => key_(e.email) === au)[0]; if (p) return userOf_(p, team, 'google'); }
+  // 3) App sign-in with PIN
+  if (token) {
+    const id = CacheService.getScriptCache().get('tok_' + token);
+    const p = id && active.filter(e => e.id === id)[0];
+    if (p) return userOf_(p, team, 'pin');
+  }
+  return null;
+}
+function need_(token, perm) {
+  const u = me_(token);
+  if (!u) throw new Error('Please sign in again.');
+  if (perm && !u.perms[perm]) throw new Error('You do not have permission to: ' + PERM_LABELS[perm] + '. Ask your admin.');
+  return u;
+}
+function actorLabel_(u) { return u.email ? u.email + ' (via App)' : u.name + ' (' + u.id + ', via App)'; }
+
+function uiLogin(login, pin) {
+  const k = key_(login), p0 = String(pin || '').trim();
+  if (!k || !p0) return { ok: false, msg: 'Enter your email (or Emp ID) and PIN.' };
+  const cache = CacheService.getScriptCache(), fk = 'fail_' + k.slice(0, 200);
+  const fails = Number(cache.get(fk) || 0);
+  if (fails >= 5) return { ok: false, msg: 'Too many wrong tries. Please wait 15 minutes.' };
+  TEAM_CACHE_ = null;
+  const p = team_().filter(e => e.active && (key_(e.email) === k || key_(e.id) === k))[0];
+  if (!p || !p.pin || p.pin !== p0) {
+    cache.put(fk, String(fails + 1), 900);
+    return { ok: false, msg: 'Wrong email / Emp ID or PIN.' };
+  }
+  cache.remove(fk);
+  const token = Utilities.getUuid();
+  cache.put('tok_' + token, p.id, SESSION_SEC);
+  return { ok: true, token, msg: 'Welcome, ' + p.name + '!', state: getAppState(token) };
+}
+function uiLogout(token) {
+  if (token) CacheService.getScriptCache().remove('tok_' + token);
+  return { ok: true };
+}
+
+// Add or edit a person. Admin: anyone. A manager with "Manage team": only doers who report to them,
+// and never more permissions than the manager has.
+function uiSaveEmployee(token, e) {
+  const u = need_(token, 'team');
+  e = e || {};
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
+  try {
+    TEAM_CACHE_ = null;
+    const team = team_(), sh = sh_(SH.TEAM);
+    const isAdmin = u.role === 'Admin';
+    const id = String(e.id || '').trim();
+    const old = id ? team.filter(x => x.id === id)[0] : null;
+    if (id && !old) return { ok: false, msg: 'Employee ' + id + ' not found.' };
+    const name = String(e.name || '').trim(), email = String(e.email || '').trim();
+    let role = normRole_(e.role), mgr = String(e.mgr || '').trim();
+    const pin = String(e.pin || '').trim();
+    if (!name) return { ok: false, msg: 'Name is required.' };
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, msg: 'Email looks wrong.' };
+    if (team.some(x => x !== old && key_(x.name) === key_(name))) return { ok: false, msg: 'Someone named "' + name + '" already exists.' };
+    if (email && team.some(x => x !== old && key_(x.email) === key_(email))) return { ok: false, msg: 'That email is already used by another person.' };
+    if (pin && !/^\d{4,6}$/.test(pin)) return { ok: false, msg: 'PIN must be 4–6 digits.' };
+    if (!old && !pin) return { ok: false, msg: 'Give the new person a PIN (4–6 digits) so they can sign in.' };
+    if (!isAdmin) {
+      if (old && !(old.role === 'Doer' && key_(old.mgr) === key_(u.name))) return { ok: false, msg: 'You can only edit doers in your own team.' };
+      role = 'Doer'; mgr = u.name;
+    }
+    if (mgr) {
+      const m = findByName_(team, mgr);
+      if (!m || !m.active || m.role === 'Doer') return { ok: false, msg: '"Reports to" must be an active Manager or Admin.' };
+      if (old && m === old) return { ok: false, msg: 'A person cannot report to themselves.' };
+      mgr = m.name;
+    }
+    if (old && old.role === 'Manager' && role === 'Doer' && team.some(x => key_(x.mgr) === key_(old.name) && x.active))
+      return { ok: false, msg: old.name + ' still has doers reporting to them. Move those doers to another manager first.' };
+    const perms = {};
+    PERMS.forEach(p => {
+      const want = e.perms && e.perms[p] !== undefined ? !!e.perms[p] : ROLE_DEFAULTS[role][p];
+      perms[p] = isAdmin ? want : (want && !!u.perms[p] && p !== 'team' && p !== 'settings');
+    });
+    const active = e.active === undefined ? true : !!e.active;
+
+    let row = old ? old.row : Math.max(lastRowByCol_(sh, TM.NAME), lastRowByCol_(sh, TM.ID), 1) + 1;
+    let newId = id;
+    if (!old) {
+      let maxN = 0;
+      team.forEach(x => { const m = x.id.match(/^E(\d+)$/); if (m) maxN = Math.max(maxN, Number(m[1])); });
+      newId = 'E' + ('0' + (maxN + 1)).slice(-2);
+    }
+    sh.getRange(row, TM.ACTIVE, 1, 8).insertCheckboxes();
+    sh.getRange(row, TM.PIN).setNumberFormat('@');
+    sh.getRange(row, 1, 1, TM_HEAD.length).setValues([[newId, name, email, role, mgr, pin || (old ? old.pin : ''), active,
+      perms.view, perms.create, perms.complete, perms.edit, perms.ack, perms.team, perms.settings,
+      old ? sh.getRange(row, TM.ADDED).getValue() : new Date()]]);
+
+    // A rename follows the person: their tasks and the doers who report to them
+    if (old && key_(old.name) !== key_(name)) renamePerson_(old.name, name);
+    TEAM_CACHE_ = null;
+    refreshTeamValidation_();
+    SpreadsheetApp.flush();
+    return { ok: true, msg: (old ? 'Saved ' : 'Added ') + name + ' (' + newId + ', ' + role + (mgr ? ' → reports to ' + mgr : '') + ').',
+      state: getAppState(token) };
+  } finally { lock.releaseLock(); }
+}
+function renamePerson_(from, to) {
+  const k = key_(from);
+  const m = sh_(SH.MASTER), mn = lastRowByCol_(m, 2);
+  if (mn >= 2) {
+    const v = m.getRange(2, 3, mn - 1, 1).getValues();
+    let hit = false;
+    v.forEach(r => { if (key_(r[0]) === k) { r[0] = to; hit = true; } });
+    if (hit) { m.getRange(2, 3, mn - 1, 1).setValues(v); TASKS_CACHE_ = null; refreshBoardFromMaster_(); }
+  }
+  const t = sh_(SH.TEAM), tn = lastRowByCol_(t, TM.NAME);
+  if (tn >= 2) {
+    const v = t.getRange(2, TM.MGR, tn - 1, 1).getValues();
+    v.forEach(r => { if (key_(r[0]) === k) r[0] = to; });
+    t.getRange(2, TM.MGR, tn - 1, 1).setValues(v);
+  }
+}
+
+// Direct edits on the Team sheet: auto Emp ID, Active, Added at, and the role's default permissions
+function onTeamEdit_(row0, nrows, col) {
+  const sh = sh_(SH.TEAM);
+  TEAM_CACHE_ = null;
+  let maxN = 0;
+  team_().forEach(x => { const m = x.id.match(/^E(\d+)$/); if (m) maxN = Math.max(maxN, Number(m[1])); });
+  for (let row = Math.max(row0, 2); row < row0 + nrows; row++) {
+    const rg = sh.getRange(row, 1, 1, TM_HEAD.length), r = rg.getValues()[0];
+    if (!String(r[TM.NAME - 1]).trim()) continue;
+    const fresh = !String(r[TM.ID - 1]).trim();
+    if (fresh) { maxN++; r[TM.ID - 1] = 'E' + ('0' + maxN).slice(-2); }
+    r[TM.ROLE - 1] = normRole_(r[TM.ROLE - 1]);
+    if (fresh || col === TM.ROLE) {
+      const d = ROLE_DEFAULTS[r[TM.ROLE - 1]];
+      PERMS.forEach((p, j) => { r[TM.P_VIEW - 1 + j] = d[p]; });
+    }
+    if (fresh) r[TM.ACTIVE - 1] = true;
+    if (!(r[TM.ADDED - 1] instanceof Date)) r[TM.ADDED - 1] = new Date();
+    sh.getRange(row, TM.ACTIVE, 1, 8).insertCheckboxes();
+    rg.setValues([r]);
+  }
+  TEAM_CACHE_ = null;
+  refreshTeamValidation_();
+}
+
+// Dropdowns: Team "Reports to" = active managers/admins; Task_Master "Who will do it" = active team members
+function refreshTeamValidation_() {
+  const team = team_().filter(e => e.active);
+  const sh = sh_(SH.TEAM), m = sh_(SH.MASTER);
+  const mgrs = team.filter(e => e.role !== 'Doer').map(e => e.name);
+  const rgM = sh.getRange(2, TM.MGR, 299, 1);
+  if (mgrs.length) rgM.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(mgrs, true).setAllowInvalid(false).build());
+  else rgM.clearDataValidations();
+  if (m) {
+    const rgW = m.getRange('C2:C200');
+    if (team.length) rgW.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(team.map(e => e.name), true)
+      .setAllowInvalid(true).setHelpText('Pick a person from the Team tab').build());
+    else rgW.clearDataValidations();
+  }
+}
+
+// Builds (or repairs) the Team tab. The first time, everyone already named on Task_Master is added as a Doer
+// (no PIN yet – set one in the App's Team page or on this sheet before they sign in).
+function setupTeam_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(SH.TEAM);
+  const isNew = !sh;
+  if (!sh) sh = ss.insertSheet(SH.TEAM);
+  sh.getRange(1, 1, 1, TM_HEAD.length).setValues([TM_HEAD]);
+  styleHead_(sh, TM_HEAD.length, '#5b2c6f');
+  sh.getRange(2, TM.ROLE, 299, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(ROLES, true).build());
+  sh.getRange(2, TM.PIN, 299, 1).setNumberFormat('@');
+  sh.getRange(2, TM.ADDED, 299, 1).setNumberFormat('dd-mmm-yyyy hh:mm');
+  sh.getRange(1, TM.ROLE).setNote('Admin = sees everyone\'s tasks\nManager = own tasks + their doers\' tasks\nDoer = own tasks only');
+  sh.getRange(1, TM.MGR).setNote('For a Doer: pick the manager they report to. That manager then sees and handles their tasks.');
+  sh.getRange(1, TM.PIN).setNote('Used to sign in to the App (with Email or Emp ID). Keep this sheet private: do not share it with employees.');
+  sh.getRange(1, TM.P_VIEW, 1, 7).setBackground('#7d3c98');
+  [75, 180, 210, 85, 190, 95, 65, 75, 80, 75, 90, 100, 85, 75, 130].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.setFrozenColumns(2);
+  sh.setTabColor('#8e44ad');
+  const lr = Math.max(lastRowByCol_(sh, TM.NAME), 1);
+  if (lr >= 2) sh.getRange(2, TM.ACTIVE, lr - 1, 8).insertCheckboxes();
+  const fmt = (f, bg) => SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(f).setBackground(bg)
+    .setRanges([sh.getRange('A2:O300')]).build();
+  sh.setConditionalFormatRules([
+    fmt('=AND($B2<>"",$G2=FALSE)', '#eeeeee'),
+    fmt('=$D2="Admin"', '#f5eef8'), fmt('=$D2="Manager"', '#eaf2f8'), fmt('=$D2="Doer"', '#fdfefe')]);
+  TEAM_CACHE_ = null;
+  if (isNew && !team_().length) {
+    const names = [];
+    Object.keys(tasks_()).forEach(k => { const t = tasks_()[k]; if (!isTestId_(k) && t.emp && names.indexOf(t.emp) < 0) names.push(t.emp); });
+    names.sort().forEach((n, i) => {
+      const row = i + 2, d = ROLE_DEFAULTS.Doer;
+      const em = (Object.keys(tasks_()).map(k => tasks_()[k]).filter(t => t.emp === n && t.email)[0] || {}).email || '';
+      sh.getRange(row, TM.ACTIVE, 1, 8).insertCheckboxes();
+      sh.getRange(row, 1, 1, TM_HEAD.length).setValues([['E' + ('0' + (i + 1)).slice(-2), n, em, 'Doer', '', '', true,
+        d.view, d.create, d.complete, d.edit, d.ack, d.team, d.settings, new Date()]]);
+    });
+    TEAM_CACHE_ = null;
+  }
+  refreshTeamValidation_();
+  return 'Team tab ready';
+}
+function setupTeam() { const m = setupTeam_(); try { ss_().toast(m, 'Team', 5); } catch (x) {} return m; }
+
 /* ================================ UI API (JSON-safe, no Date objects) ================================ */
-function getAppState() {
-  CFG_CACHE_ = null; TASKS_CACHE_ = null;
+// Every UI call carries the App sign-in token. What comes back is cut down to what this person may see.
+function getAppState(token) {
+  CFG_CACHE_ = null; TASKS_CACHE_ = null; TEAM_CACHE_ = null;
   if (!sh_(SH.BOARD) || !sh_(SH.CONFIG) || !sh_(SH.MASTER)) setupSystem();
+  if (!sh_(SH.TEAM)) setupTeam_();
   if (!sh_(SH.GUIDE)) { try { buildGuideSheet(); } catch (x) { console.log('Guide not built: ' + x.message); } }
-  const now = sysNow_(), today = dateOnly_(now), cfg = cfg_(), tasks = tasks_();
+  const u = me_(token);
+  if (!u) return { needLogin: true };
+  const P = u.perms, see = emp => P.view && canSee_(u, emp);
+  const now = sysNow_(), today = dateOnly_(now), cfg = cfg_(), tasks = tasks_(), teamAll = team_();
 
   // Board tasks
   const bsh = sh_(SH.BOARD), bn = lastRowByCol_(bsh, 1);
   const bv = bn > 1 ? bsh.getRange(2, 1, bn - 1, 17).getValues() : [];
-  const board = bv.filter(r => r[0] && r[1] && !isTestId_(r[1])).map(r => {
+  const board = bv.filter(r => r[0] && r[1] && !isTestId_(r[1]) && see(r[3])).map(r => {
     const dueDate = dateOnly_(r[5]), dueTime = timeStr_(r[6]), dueAt = at_(dueDate, dueTime);
     const diffMs = now.getTime() - dueAt.getTime();
     const isOverdue = diffMs > 0;
@@ -636,7 +941,7 @@ function getAppState() {
   // Manager Console
   const csh = sh_(SH.CONSOLE), cn = lastRowByCol_(csh, 1);
   const cv = cn > 1 ? csh.getRange(2, 1, cn - 1, 17).getValues() : [];
-  const alerts = cv.filter(r => r[0] && !isTestId_(r[1])).map(r => {
+  const alerts = cv.filter(r => r[0] && !isTestId_(r[1]) && see(r[3])).map(r => {
     const st = consoleStatus_(r);
     const acked = r[C.ACK - 1] === true && !!r[C.ACKAT - 1];
     return {
@@ -657,7 +962,7 @@ function getAppState() {
 
   // Completion Log (recent 30) & Team Stats
   const lsh = sh_(SH.LOG), ln = lsh.getLastRow();
-  const lv = (ln > 1 ? lsh.getRange(2, 1, ln - 1, 13).getValues() : []).filter(r => r[1] && !isTestId_(r[2]));
+  const lv = (ln > 1 ? lsh.getRange(2, 1, ln - 1, 13).getValues() : []).filter(r => r[1] && !isTestId_(r[2]) && see(r[4]));
   const cutoff30 = now.getTime() - 30 * 86400000;
   const empStats = {};
   const ensureEmp = e => {
@@ -699,7 +1004,7 @@ function getAppState() {
   }));
 
   // Master tasks
-  const master = Object.keys(tasks).filter(k => !isTestId_(k)).map(k => {
+  const master = Object.keys(tasks).filter(k => !isTestId_(k) && see(tasks[k].emp)).map(k => {
     const t = tasks[k];
     return { id: t.id, name: t.name, emp: t.emp, freq: t.freq,
       days: t.days, dueTime: t.dueTime, proof: t.proof, active: t.active };
@@ -707,16 +1012,37 @@ function getAppState() {
 
   // Last self-check result (kept in Script Properties, not in a sheet)
   let tests = { runAt: '', summary: '', rows: [] };
-  try { tests = JSON.parse(PropertiesService.getScriptProperties().getProperty(TEST_PROP) || 'null') || tests; } catch (x) {}
+  if (P.settings) {
+    try { tests = JSON.parse(PropertiesService.getScriptProperties().getProperty(TEST_PROP) || 'null') || tests; } catch (x) {}
+  }
+
+  // People this person may assign tasks to: Admin = anyone active; others = themselves + their doers
+  const activeTeam = teamAll.filter(e => e.active);
+  let assignable = activeTeam.filter(e => canSee_(u, e.name)).map(e => e.name);
+  if (!teamAll.length) assignable = Object.keys(empStats);          // no Team yet: old free-text behaviour
+  if (!P.create) assignable = [];
+  else if (u.role === 'Doer') assignable = assignable.filter(n => key_(n) === key_(u.name));
+  // Team page: Admin sees everyone; a manager with "Manage team" sees their own doers
+  const people = !P.team ? [] : teamAll
+    .filter(e => u.role === 'Admin' || (key_(e.mgr) === key_(u.name) && e.role === 'Doer'))
+    .map(e => ({ id: e.id, name: e.name, email: e.email, role: e.role, mgr: e.mgr, active: e.active,
+      hasPin: !!e.pin, perms: e.perms }));
 
   return {
     nowStr: fmt_(now, 'dd-MMM-yyyy HH:mm'),
-    sheetUrl: ss_().getUrl(),
-    employees: Object.keys(empStats).sort(),
+    sheetUrl: P.settings ? ss_().getUrl() : '',
+    me: { id: u.id, name: u.name, email: u.email, role: u.role, mgr: u.mgr, via: u.via, perms: P,
+      scopeCount: u.scope ? u.scope.size : null },
+    employees: assignable.sort(),
+    people,
+    managers: activeTeam.filter(e => e.role !== 'Doer').map(e => e.name).sort(),
+    roles: u.role === 'Admin' ? ROLES : ['Doer'],
+    permList: PERMS.map(k => ({ key: k, label: PERM_LABELS[k] })),
+    roleDefaults: ROLE_DEFAULTS,
     actions: ACTIONS,
     freqs: FREQS,
     board, alerts, team, logs, master, tests,
-    config: {
+    config: !P.settings ? {} : {
       MANAGER_NAME: String(cfg.MANAGER_NAME || ''),
       MANAGER_EMAIL: String(cfg.MANAGER_EMAIL || ''),
       LEADERSHIP_EMAILS: String(cfg.LEADERSHIP_EMAILS || ''),
@@ -731,49 +1057,58 @@ function getAppState() {
 
 // `name` = the person selected in the App's employee filter. A Google sign-in email is used when
 // available; otherwise the selected name; and only if neither exists, the assignee (marked as assumed).
-function uiCompleteTask(cycleId, proof, name) {
+function uiCompleteTask(token, cycleId, proof) {
+  const u = need_(token, 'complete');
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
   try {
     const row = boardRowByCycle_(String(cycleId || ''));
-    if (!row) return { ok: false, msg: 'Cycle ' + cycleId + ' is no longer open (already completed or rolled over)', state: getAppState() };
+    if (!row) return { ok: false, msg: 'Cycle ' + cycleId + ' is no longer open (already completed or rolled over)', state: getAppState(token) };
     const bsh = sh_(SH.BOARD);
+    if (!canSee_(u, bsh.getRange(row, B.EMP).getValue())) return { ok: false, msg: 'This task is not in your team.' };
     bsh.getRange(row, B.INPUT).setValue(String(proof || '').trim());
     bsh.getRange(row, B.DONE).setValue(true);
-    const email = actorEmail_(), picked = String(name || '').trim();
-    const assignee = String(bsh.getRange(row, B.EMP).getValue());
-    const who = email ? email + ' (via App UI)'
-      : picked ? picked + ' (selected in App UI)'
-      : assignee + ' (assignee – via App UI, not signed in)';
-    const res = completeCycle_(row, who);
-    return { ok: res.ok, msg: res.ok ? ('Completed! Next cycle due ' + fmt_(res.next, 'dd-MMM-yyyy') + ' (' + res.result + ')') : res.msg, state: getAppState() };
+    const res = completeCycle_(row, actorLabel_(u));
+    return { ok: res.ok, msg: res.ok ? ('Completed! Next cycle due ' + fmt_(res.next, 'dd-MMM-yyyy') + ' (' + res.result + ')') : res.msg, state: getAppState(token) };
   } finally { lock.releaseLock(); }
 }
 
-function uiAcknowledge(cycleId, action, remark) {
+function uiAcknowledge(token, cycleId, action, remark) {
+  const u = need_(token, 'ack');
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
   try {
     const row = consoleRowOf_(String(cycleId || ''));
     if (!row) return { ok: false, msg: 'Alert row not found' };
     const csh = sh_(SH.CONSOLE);
+    if (!canSee_(u, csh.getRange(row, C.EMP).getValue())) return { ok: false, msg: 'This alert is not for your team.' };
     csh.getRange(row, C.ACTION).setValue(String(action || '').trim());
     csh.getRange(row, C.REMARK).setValue(String(remark || '').trim());
     csh.getRange(row, C.ACK).setValue(true);
-    const res = applyAck_(row, actorEmail_() || (cfg_().MANAGER_NAME || 'Manager') + ' (via App UI)');
+    const res = applyAck_(row, actorLabel_(u));
     SpreadsheetApp.flush();
-    return { ok: res.ok, msg: res.ok ? 'Acknowledged and recorded.' : res.msg, state: getAppState() };
+    return { ok: res.ok, msg: res.ok ? 'Acknowledged and recorded.' : res.msg, state: getAppState(token) };
   } finally { lock.releaseLock(); }
 }
 
-function uiAddTask(p) {
+function uiAddTask(token, p) {
+  const u = need_(token, 'create');
   p = p || {};
   const name = String(p.name || '').trim();
-  const emp = String(p.emp || '').trim();
+  let emp = String(p.emp || '').trim();
   const freq = String(p.freq || '').trim();
   const dueTime = String(p.dueTime || '').trim();
   if (!name || !emp || !freq) return { ok: false, msg: 'Please fill Task name, Assigned To, and Frequency.' };
   if (!freqDays_(freq)) return { ok: false, msg: 'Frequency must be Daily or "Every N days".' };
+  TEAM_CACHE_ = null;
+  const team = team_();
+  if (team.length) {
+    const person = findByName_(team, emp);
+    if (!person || !person.active) return { ok: false, msg: '"' + emp + '" is not an active person on the Team page.' };
+    if (!canSee_(u, person.name) || (u.role === 'Doer' && key_(person.name) !== key_(u.name)))
+      return { ok: false, msg: 'You can only give tasks to ' + (u.role === 'Doer' ? 'yourself.' : 'people in your team.') };
+    emp = person.name;
+  }
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
   try {
@@ -784,30 +1119,33 @@ function uiAddTask(p) {
     m.getRange(row, 5).setValue(freq);
     if (dueTime) m.getRange(row, 8).setValue(dueTime);
     onMasterEdit_(row, 1);
-    return { ok: true, msg: 'Task added and synced to Task_Board!', state: getAppState() };
+    return { ok: true, msg: 'Task added and synced to Task_Board!', state: getAppState(token) };
   } finally { lock.releaseLock(); }
 }
 
-function uiToggleTaskActive(taskId, activeVal) {
+function uiToggleTaskActive(token, taskId, activeVal) {
+  const u = need_(token, 'edit');
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
   try {
     const m = sh_(SH.MASTER), n = lastRowByCol_(m, 1);
     for (let r = 2; r <= n; r++) {
       if (String(m.getRange(r, 1).getValue()).trim() === String(taskId)) {
-        m.getRange(r, 12).setValue(activeVal);
+        if (!canSee_(u, m.getRange(r, 3).getValue())) return { ok: false, msg: 'This task is not in your team.' };
+        m.getRange(r, 12).setValue(activeVal === 'Yes' ? 'Yes' : 'No');
         TASKS_CACHE_ = null;
         syncBoard_();
         refreshBoardFromMaster_();
         SpreadsheetApp.flush();
-        return { ok: true, msg: 'Task ' + taskId + ' set to ' + activeVal, state: getAppState() };
+        return { ok: true, msg: 'Task ' + taskId + ' set to ' + activeVal, state: getAppState(token) };
       }
     }
     return { ok: false, msg: 'Task not found' };
   } finally { lock.releaseLock(); }
 }
 
-function uiSaveConfig(u) {
+function uiSaveConfig(token, u) {
+  need_(token, 'settings');
   u = u || {};
   const lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return { ok: false, msg: 'System busy – please try again' };
@@ -820,23 +1158,25 @@ function uiSaveConfig(u) {
     });
     CFG_CACHE_ = null;
     SpreadsheetApp.flush();
-    return { ok: true, msg: 'Settings saved.', state: getAppState() };
+    return { ok: true, msg: 'Settings saved.', state: getAppState(token) };
   } finally { lock.releaseLock(); }
 }
 
-function uiRunMonitor() {
+function uiRunMonitor(token) {
+  need_(token, 'settings');
   const s = runMonitor_({ source: 'App UI (manual)' });
   return {
     ok: true,
     msg: 'Monitor finished — New overdue: ' + s.newOverdue + ', Manager emails: ' + s.mgrEmails + ', Employee reminders: ' + s.empEmails +
       ', Leadership emails: ' + s.leadEmails + ', Daily rolled: ' + s.rolled,
-    state: getAppState()
+    state: getAppState(token)
   };
 }
 
-function uiRunTests() {
+function uiRunTests(token) {
+  need_(token, 'settings');
   const summary = runAllTests();
-  return { ok: summary.indexOf('8/8') === 0, msg: 'Self-check finished: ' + summary + ' (temporary rows removed, no emails sent)', state: getAppState() };
+  return { ok: summary.indexOf('8/8') === 0, msg: 'Self-check finished: ' + summary + ' (temporary rows removed, no emails sent)', state: getAppState(token) };
 }
 
 /* ================================ CLEAN-UP (run once, safe to re-run) ================================ */
@@ -1006,6 +1346,7 @@ function setupSystem() {
 
   const s1 = ss.getSheetByName('Sheet1');
   if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s1);
+  setupTeam_();
   buildGuideSheet();
   ss.setActiveSheet(sh_(SH.BOARD));
   return 'Setup complete – guide + 5 tabs, test rows removed';
@@ -1153,6 +1494,7 @@ function onOpen() {
       .addItem('Run self-check (Tests 1–8)', 'runAllTests')
       .addItem('🧹 Clean up sheet (remove test data & old tabs)', 'cleanUpSheet')
       .addItem('📖 Rebuild How_It_Works guide', 'buildGuideSheet')
+      .addItem('👥 Set up / repair Team tab', 'setupTeam')
       .addSeparator()
       .addItem('Setup / repair system', 'setupSystem')
       .addToUi();
